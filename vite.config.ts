@@ -53,7 +53,9 @@ export default defineConfig(() => {
         configureServer(server) {
           const publicRoot = path.resolve(__dirname, 'public');
           const mimeTypes: Record<string, string> = {
+            '.js': 'application/javascript; charset=utf-8',
             '.json': 'application/manifest+json; charset=utf-8',
+            '.png': 'image/png',
             '.webp': 'image/webp',
             '.txt': 'text/plain; charset=utf-8',
             '.xml': 'application/xml; charset=utf-8',

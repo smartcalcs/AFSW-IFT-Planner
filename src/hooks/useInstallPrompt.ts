@@ -15,7 +15,7 @@ export type InstallTriggerOutcome =
   | 'manual-tip';
 
 export const INSTALL_FALLBACK_TIP =
-  "To install: tap the browser Share or Menu icon, then select 'Add to Home Screen'.";
+  'iPhone: Tap the Share icon (box with arrow) at the bottom of Safari, then tap "Add to Home Screen".';
 
 export interface StandaloneEnvLike {
   matchMedia?: (query: string) => { matches: boolean };
