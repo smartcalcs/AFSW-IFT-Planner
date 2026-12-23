@@ -142,6 +142,22 @@ export function sanitizeImportedState(raw: unknown): PersistedAppState | null {
       ? rawInputs.uwStatus
       : EMPTY_INTAKE_INPUTS.uwStatus;
 
+  const sanitizeIsoDate = (v: unknown): string => {
+    if (typeof v !== 'string') return '';
+    const trimmed = v.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return '';
+    const [y, m, d] = trimmed.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    if (
+      dt.getFullYear() !== y ||
+      dt.getMonth() !== m - 1 ||
+      dt.getDate() !== d
+    ) {
+      return '';
+    }
+    return trimmed;
+  };
+
   const inputs: IntakeFormInputs = {
     track,
     mode,
@@ -173,6 +189,8 @@ export function sanitizeImportedState(raw: unknown): PersistedAppState | null {
     impactYears,
     priorInjury12m: Boolean(rawInputs.priorInjury12m),
     dftTargets,
+    nextIftDate: sanitizeIsoDate(rawInputs.nextIftDate),
+    shipDate: sanitizeIsoDate(rawInputs.shipDate),
   };
 
   const aarLogs: AarLogMap = {};

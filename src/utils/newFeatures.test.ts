@@ -1,0 +1,178 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EMPTY_INTAKE_INPUTS, TRACK_STANDARDS } from '../data/standards';
+import {
+  buildPreFilledShareUrl,
+  decodeIntakeFromHash,
+  encodeIntakeToHash,
+} from './shareLink';
+import { evaluateAutoTaper } from './taper';
+import {
+  computeBaselineVsLatestDeltas,
+  formatSignedSecondsDelta,
+} from './scoreHistory';
+import { buildMockIftStages } from './iftTimerSequence';
+import type { IntakeFormInputs, ScoreCheckIn } from '../types/afsw';
+
+test('shareLink round-trips non-PII intake inputs and sanitizes malformed hashes', () => {
+  const sample: IntakeFormInputs = {
+    ...EMPTY_INTAKE_INPUTS,
+    track: 'officer_sto_cro',
+    mode: 'IFT',
+    pullups: 14,
+    situps: 78,
+    pushups: 68,
+    runTime: '21:15',
+    swimTime: '30:40',
+    uwStatus: 'Pass',
+    age: 24,
+    sex: 'M',
+    heightFt: 5,
+    heightIn: 11,
+    weightLbs: 182,
+    waistIn: 32,
+    weeklyDays: 5,
+    equipment: 'Full Gym',
+    poolDays: 3,
+    impactLevel: 'High',
+    impactYears: '2-3',
+    priorInjury12m: true,
+    nextIftDate: '2026-12-25',
+    shipDate: '2027-01-04',
+  };
+
+  const hash = encodeIntakeToHash(sample);
+  assert.ok(hash.startsWith('#data='));
+  const url = buildPreFilledShareUrl(sample, 'https://afsw-ift-planner.pages.dev/#old');
+  assert.ok(url.startsWith('https://afsw-ift-planner.pages.dev/#data='));
+
+  const decoded = decodeIntakeFromHash(hash);
+  assert.ok(decoded !== null);
+  assert.equal(decoded.track, 'officer_sto_cro');
+  assert.equal(decoded.pullups, 14);
+  assert.equal(decoded.runTime, '21:15');
+  assert.equal(decoded.swimTime, '30:40');
+  assert.equal(decoded.poolDays, 3);
+  assert.equal(decoded.priorInjury12m, true);
+  assert.equal(decoded.nextIftDate, '2026-12-25');
+  assert.equal(decoded.shipDate, '2027-01-04');
+
+  assert.equal(decodeIntakeFromHash(''), null);
+  assert.equal(decodeIntakeFromHash('#data=!!!invalid-base64!!!'), null);
+  assert.equal(decodeIntakeFromHash('#other=abc'), null);
+});
+
+test('evaluateAutoTaper activates 48-hour IFT taper (0-2 days) and 14-day Ship rule (0-14 days)', () => {
+  const today = new Date(2026, 11, 23); // 2026-12-23 local
+
+  // Within 48 hours of IFT (2 days out) and 14 days of Ship
+  const activeBoth = evaluateAutoTaper('2026-12-25', '2027-01-06', today);
+  assert.equal(activeBoth.iftTaperActive, true);
+  assert.equal(activeBoth.daysUntilIft, 2);
+  assert.equal(activeBoth.shipZeroInjuryActive, true);
+  assert.equal(activeBoth.daysUntilShip, 14);
+
+  // Just outside windows (3 days IFT, 15 days Ship)
+  const outsideBoth = evaluateAutoTaper('2026-12-26', '2027-01-07', today);
+  assert.equal(outsideBoth.iftTaperActive, false);
+  assert.equal(outsideBoth.shipZeroInjuryActive, false);
+
+  // Past dates should not trigger active taper
+  const pastDates = evaluateAutoTaper('2026-12-22', '2026-12-20', today);
+  assert.equal(pastDates.iftTaperActive, false);
+  assert.equal(pastDates.shipZeroInjuryActive, false);
+
+  // Blank dates
+  const blank = evaluateAutoTaper('', '', today);
+  assert.equal(blank.iftTaperActive, false);
+  assert.equal(blank.shipZeroInjuryActive, false);
+});
+
+test('computeBaselineVsLatestDeltas calculates exact rep and time improvements', () => {
+  assert.equal(formatSignedSecondsDelta(-97), '-1:37');
+  assert.equal(formatSignedSecondsDelta(15), '+0:15');
+  assert.equal(formatSignedSecondsDelta(0), '0:00');
+
+  const baseline: ScoreCheckIn = {
+    id: '1',
+    date: '2026-11-20',
+    track: 'enlisted_operator',
+    mode: 'IFT',
+    pullups: 4,
+    situps: 45,
+    pushups: 35,
+    runTime: '12:22',
+    swimTime: '14:10',
+    uwStatus: 'Needs Work',
+  };
+  const latest: ScoreCheckIn = {
+    id: '2',
+    date: '2026-12-23',
+    track: 'enlisted_operator',
+    mode: 'IFT',
+    pullups: 8,
+    situps: 58,
+    pushups: 48,
+    runTime: '10:45',
+    swimTime: '12:15',
+    uwStatus: 'Pass',
+  };
+
+  // Single entry returns empty deltas
+  assert.equal(
+    computeBaselineVsLatestDeltas([baseline], TRACK_STANDARDS.enlisted_operator).length,
+    0,
+  );
+
+  const deltas = computeBaselineVsLatestDeltas(
+    [baseline, latest],
+    TRACK_STANDARDS.enlisted_operator,
+  );
+  const pullRow = deltas.find((d) => d.id === 'pullups');
+  const runRow = deltas.find((d) => d.id === 'run');
+  const swimRow = deltas.find((d) => d.id === 'swim');
+  const uwRow = deltas.find((d) => d.id === 'uw');
+
+  assert.equal(pullRow?.deltaDisplay, '+4');
+  assert.equal(pullRow?.direction, 'improved');
+  assert.equal(runRow?.deltaDisplay, '-1:37');
+  assert.equal(runRow?.direction, 'improved');
+  assert.equal(swimRow?.deltaDisplay, '-1:55');
+  assert.equal(swimRow?.direction, 'improved');
+  assert.equal(uwRow?.latestDisplay, 'Pass');
+  assert.equal(uwRow?.direction, 'improved');
+});
+
+test('buildMockIftStages builds exact sequences for Enlisted, Officer, and SERE/EOD tracks', () => {
+  // Enlisted SW (PJ/CCT/TACP/SR): 2:00 pull-ups, 1.5-mi run, 30:00 rest, 2x3:00 UW, 500m swim
+  const enlistedStages = buildMockIftStages(TRACK_STANDARDS.enlisted_operator);
+  assert.equal(enlistedStages.length, 11);
+  assert.equal(enlistedStages[0].durationSec, 120);
+  assert.equal(enlistedStages[1].durationSec, 120);
+  assert.equal(enlistedStages[3].durationSec, 120);
+  assert.equal(enlistedStages[5].durationSec, 600);
+  assert.equal(enlistedStages[6].mode, 'stopwatch');
+  assert.equal(enlistedStages[7].durationSec, 1800);
+  assert.equal(enlistedStages[8].durationSec, 180);
+  assert.equal(enlistedStages[8].isWaterStage, true);
+  assert.equal(enlistedStages[9].durationSec, 180);
+  assert.equal(enlistedStages[9].isWaterStage, true);
+  assert.equal(enlistedStages[10].mode, 'stopwatch');
+  assert.equal(enlistedStages[10].isWaterStage, true);
+  assert.ok(enlistedStages[10].label.includes('500m'));
+
+  // Officer STO/CRO: 1:00 pull-ups, 3-mi run, 1,500m swim
+  const officerStages = buildMockIftStages(TRACK_STANDARDS.officer_sto_cro);
+  assert.equal(officerStages.length, 11);
+  assert.equal(officerStages[0].durationSec, 60);
+  assert.ok(officerStages[6].label.includes('3-Mile'));
+  assert.ok(officerStages[10].label.includes('1,500m'));
+
+  // SERE & EOD: skips 30:00 rest and all water stages automatically (7 stages total)
+  const sereStages = buildMockIftStages(TRACK_STANDARDS.enlisted_sere);
+  const eodStages = buildMockIftStages(TRACK_STANDARDS.enlisted_eod);
+  assert.equal(sereStages.length, 7);
+  assert.equal(eodStages.length, 7);
+  assert.equal(sereStages.some((s) => s.isWaterStage), false);
+  assert.equal(eodStages.some((s) => s.id === 'rest-run'), false);
+});

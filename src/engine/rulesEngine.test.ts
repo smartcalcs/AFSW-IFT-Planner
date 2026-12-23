@@ -148,7 +148,7 @@ test('AETC Form 1035 exact standards match 5 grouped Career Track specification'
   assert.deepEqual(
     TRACK_LIST.map((t) => t.label),
     [
-      'Enlisted Special Warfare (PJ, CCT, TACP, SR)',
+      'Enlisted SW (PJ, CCT, TACP, SR)',
       'SERE Specialist (SERE)',
       'Explosive Ordnance Disposal (EOD)',
       'Officer — STO / CRO',
@@ -337,7 +337,7 @@ test('Legacy localStorage track IDs map safely to Enlisted Special Warfare witho
     assert.equal(migrated.inputs.track, 'enlisted_operator');
     assert.equal(
       TRACK_STANDARDS[migrated.inputs.track].label,
-      'Enlisted Special Warfare (PJ, CCT, TACP, SR)',
+      'Enlisted SW (PJ, CCT, TACP, SR)',
     );
   }
 });

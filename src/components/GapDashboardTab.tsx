@@ -1,9 +1,27 @@
-import { ArrowRight, Printer, ShieldAlert } from 'lucide-react';
-import type { AssessmentResult, CandidateInputs, EventStatus } from '../types/afsw';
+import { useState } from 'react';
+import {
+  ArrowRight,
+  Check,
+  ClipboardPlus,
+  Printer,
+  ShieldAlert,
+  Trash2,
+  TrendingUp,
+} from 'lucide-react';
+import { computeBaselineVsLatestDeltas } from '../utils/scoreHistory';
+import type {
+  AssessmentResult,
+  CandidateInputs,
+  EventStatus,
+  ScoreCheckIn,
+} from '../types/afsw';
 
 interface GapDashboardTabProps {
   inputs: CandidateInputs;
   assessment: AssessmentResult;
+  scoreHistory: ScoreCheckIn[];
+  onLogCheckIn: () => void;
+  onClearScoreHistory: () => void;
   onOpenPlan: () => void;
 }
 
@@ -48,8 +66,13 @@ function mskiTone(risk: AssessmentResult['mskiRiskTier']) {
 export function GapDashboardTab({
   inputs,
   assessment,
+  scoreHistory,
+  onLogCheckIn,
+  onClearScoreHistory,
   onOpenPlan,
 }: GapDashboardTabProps) {
+  const [checkInSaved, setCheckInSaved] = useState(false);
+
   const {
     track,
     biometrics,
@@ -67,8 +90,114 @@ export function GapDashboardTab({
     scheduleCapNote,
   } = assessment;
 
+  const progressDeltas = computeBaselineVsLatestDeltas(scoreHistory, track);
+  const baselineEntry = scoreHistory[0];
+  const latestEntry = scoreHistory[scoreHistory.length - 1];
+
+  const handleLogClick = () => {
+    onLogCheckIn();
+    setCheckInSaved(true);
+    window.setTimeout(() => setCheckInSaved(false), 2400);
+  };
+
   return (
     <div className="space-y-6">
+      {/* Top Check-In Action Bar (localStorage Score History) */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-slate-800/90 bg-[#131A24] px-4 sm:px-5 py-3.5 print:hidden">
+        <div className="space-y-0.5 min-w-0">
+          <p className="text-xs font-semibold text-white">
+            Local Progress Check-Ins (Zero PII)
+          </p>
+          <p className="text-xs text-slate-400">
+            {scoreHistory.length === 0
+              ? 'Save today’s scores to establish your baseline, then log future Mock IFTs to see exact deltas.'
+              : scoreHistory.length === 1
+                ? `Baseline logged on ${baselineEntry.date}. Log one more check-in after training to compare Then vs. Now.`
+                : `${scoreHistory.length} check-ins saved locally (${baselineEntry.date} → ${latestEntry.date}).`}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            data-testid="log-checkin-btn"
+            onClick={handleLogClick}
+            className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border px-4 text-xs font-semibold transition-colors whitespace-nowrap ${
+              checkInSaved
+                ? 'border-emerald-500/60 bg-emerald-950/70 text-emerald-200'
+                : 'border-sky-500/60 bg-sky-600 text-white hover:bg-sky-500'
+            }`}
+          >
+            {checkInSaved ? (
+              <>
+                <Check className="h-4 w-4 text-emerald-300 shrink-0" aria-hidden="true" />
+                Check-In Saved!
+              </>
+            ) : (
+              <>
+                <ClipboardPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Log Check-In / Mock IFT
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Compact "Progress: Baseline vs. Latest" Card (rendered when 2+ entries exist) */}
+      {progressDeltas.length > 0 && baselineEntry && latestEntry && (
+        <section
+          data-testid="progress-baseline-latest-card"
+          aria-label="Progress: Baseline vs. Latest"
+          className="rounded-xl border border-emerald-500/35 bg-[#101C1F] p-4 sm:p-5 space-y-3.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <TrendingUp className="h-4 w-4 text-emerald-400 shrink-0" aria-hidden="true" />
+              <h2 className="font-display text-base sm:text-lg font-bold tracking-tight text-white">
+                Progress: Baseline vs. Latest
+              </h2>
+              <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                ({baselineEntry.date} → {latestEntry.date} · {scoreHistory.length} logs)
+              </span>
+            </div>
+
+            <button
+              type="button"
+              data-testid="clear-history-btn"
+              onClick={onClearScoreHistory}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0D131C] px-3 text-xs font-medium text-slate-300 hover:border-red-500/50 hover:text-red-300 transition-colors print:hidden"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Clear History
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            {progressDeltas.map((row) => (
+              <div
+                key={row.id}
+                className="rounded-lg border border-slate-800/90 bg-[#0B1218] p-3 space-y-1"
+              >
+                <p className="text-[11px] font-medium text-slate-400">{row.label}</p>
+                <p className="font-mono text-xs sm:text-sm font-bold text-white tabular-nums">
+                  {row.baselineDisplay} → {row.latestDisplay}
+                </p>
+                <p
+                  className={`font-mono text-xs font-semibold tabular-nums ${
+                    row.direction === 'improved'
+                      ? 'text-emerald-300'
+                      : row.direction === 'declined'
+                        ? 'text-red-300'
+                        : 'text-slate-400'
+                  }`}
+                >
+                  ({row.deltaDisplay})
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {/* Dominant Focal Anchor: Readiness Tier & Phase Routing */}
       <section className="rounded-xl border border-slate-800/90 bg-[#131A24] p-4 sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">

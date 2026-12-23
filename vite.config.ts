@@ -45,11 +45,39 @@ export default defineConfig(() => {
         },
       },
       // Copies root-level static files in public/ (e.g., Google Search Console
-      // verification HTML, robots.txt, sitemap.xml) into dist/ while keeping
-      // publicDir: false so subdirectories under public/assets/ are excluded.
+      // verification HTML, robots.txt, sitemap.xml, manifest.json, afsw-logo.webp)
+      // into dist/ and serves them in dev mode while keeping publicDir: false
+      // so subdirectories under public/assets/ are excluded.
       {
         name: 'copy-public-root-files',
-        apply: 'build' as const,
+        configureServer(server) {
+          const publicRoot = path.resolve(__dirname, 'public');
+          const mimeTypes: Record<string, string> = {
+            '.json': 'application/manifest+json; charset=utf-8',
+            '.webp': 'image/webp',
+            '.txt': 'text/plain; charset=utf-8',
+            '.xml': 'application/xml; charset=utf-8',
+            '.html': 'text/html; charset=utf-8',
+          };
+          server.middlewares.use((req, res, next) => {
+            const urlPath = (req.url ?? '').split('?')[0];
+            if (!urlPath || urlPath === '/' || urlPath.slice(1).includes('/')) {
+              return next();
+            }
+            const fileName = path.basename(urlPath);
+            const fullPath = path.join(publicRoot, fileName);
+            if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
+              const ext = path.extname(fileName).toLowerCase();
+              res.setHeader(
+                'Content-Type',
+                mimeTypes[ext] ?? 'application/octet-stream',
+              );
+              res.end(fs.readFileSync(fullPath));
+              return;
+            }
+            next();
+          });
+        },
         closeBundle(error?: Error): void {
           if (error) {
             return;

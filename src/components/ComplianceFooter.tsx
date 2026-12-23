@@ -10,13 +10,13 @@ export function ComplianceFooter() {
         {/* Clickable feedback & support line */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 pb-3.5">
           <p className="text-slate-200 font-medium">
-            Experiencing issues or have feedback? Contact{' '}
+            Built by Jacob Apodaca • Technical feedback:{' '}
             <a
-              href="mailto:jacob.apodaca@us.af.mil?subject=AFSW%20Readiness%20Planner%20Feedback"
+              href="mailto:smartcalcs.support@gmail.com?subject=AFSW%20Readiness%20Planner%20Feedback"
               className="inline-flex items-center gap-1 font-semibold text-sky-400 underline decoration-sky-400/50 underline-offset-2 hover:text-sky-300"
             >
               <Mail className="h-3.5 w-3.5 print:hidden" aria-hidden="true" />
-              jacob.apodaca@us.af.mil
+              smartcalcs.support@gmail.com
             </a>
           </p>
           <p className="font-mono text-[11px] text-slate-400">

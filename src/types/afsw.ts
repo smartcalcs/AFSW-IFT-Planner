@@ -349,6 +349,21 @@ export interface IntakeFormInputs {
   impactYears: ImpactYears;
   priorInjury12m: boolean;
   dftTargets: DftTargets;
+  nextIftDate: string; // YYYY-MM-DD or ''
+  shipDate: string; // YYYY-MM-DD or ''
+}
+
+export interface ScoreCheckIn {
+  id: string;
+  date: string; // YYYY-MM-DD (local date, zero PII)
+  track: TrackId;
+  mode: AssessmentMode;
+  pullups: number;
+  situps: number;
+  pushups: number;
+  runTime: string;
+  swimTime: string | null;
+  uwStatus: UwStatus;
 }
 
 export interface PersistedAppState {

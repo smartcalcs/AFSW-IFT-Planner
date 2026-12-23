@@ -17,10 +17,19 @@ import {
   sanitizeImportedState,
   savePersistedState,
 } from './utils/storage';
+import { buildPreFilledShareUrl, decodeIntakeFromHash } from './utils/shareLink';
+import { copyTextSafe } from './utils/clipboard';
+import {
+  clearScoreHistory,
+  createCheckInFromInputs,
+  loadScoreHistory,
+  saveScoreHistory,
+} from './utils/scoreHistory';
 import { IntakeTab } from './components/IntakeTab';
 import { GapDashboardTab } from './components/GapDashboardTab';
 import { PlanTab } from './components/PlanTab';
 import { PerformanceHubTab } from './components/PerformanceHubTab';
+import { MockIftTimerModal } from './components/MockIftTimerModal';
 import { ComplianceFooter } from './components/ComplianceFooter';
 import type {
   AarEntry,
@@ -28,6 +37,7 @@ import type {
   IntakeFormInputs,
   PersistedAppState,
   PlanViewMode,
+  ScoreCheckIn,
 } from './types/afsw';
 
 const TABS: {
@@ -42,13 +52,76 @@ const TABS: {
   { id: 'hub', label: '4. Performance Hub', mobileLabel: '4. Hub', icon: Activity },
 ];
 
+function initializeAppFromUrlOrStorage(): {
+  initialState: PersistedAppState;
+  initialTab: ActiveTab;
+  loadedFromHash: boolean;
+} {
+  const baseState = loadPersistedState();
+  if (typeof window !== 'undefined' && window.location.hash) {
+    const decodedInputs = decodeIntakeFromHash(window.location.hash);
+    if (decodedInputs) {
+      const mergedState: PersistedAppState = {
+        ...baseState,
+        inputs: decodedInputs,
+      };
+      savePersistedState(mergedState);
+      return {
+        initialState: mergedState,
+        initialTab: 'gaps',
+        loadedFromHash: true,
+      };
+    }
+  }
+  return {
+    initialState: baseState,
+    initialTab: 'intake',
+    loadedFromHash: false,
+  };
+}
+
 export default function App() {
-  const [state, setState] = useState<PersistedAppState>(() => loadPersistedState());
-  const [activeTab, setActiveTab] = useState<ActiveTab>('intake');
+  const [boot] = useState(() => initializeAppFromUrlOrStorage());
+  const [state, setState] = useState<PersistedAppState>(boot.initialState);
+  const [activeTab, setActiveTab] = useState<ActiveTab>(boot.initialTab);
+  const [scoreHistory, setScoreHistory] = useState<ScoreCheckIn[]>(() =>
+    loadScoreHistory(),
+  );
+  const [isTimerOpen, setIsTimerOpen] = useState(false);
   const [importFeedback, setImportFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+
+  // Cleanly remove #data=... from the URL after hydrating from a recruiter share link
+  // and also handle same-tab #data=... navigation via hashchange.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (boot.loadedFromHash) {
+      const cleanUrl = `${window.location.pathname}${window.location.search}`;
+      window.history.replaceState(null, '', cleanUrl);
+    }
+
+    const handleHashChange = () => {
+      if (!window.location.hash) return;
+      const decodedInputs = decodeIntakeFromHash(window.location.hash);
+      if (!decodedInputs) return;
+      setState((prev) => {
+        const merged: PersistedAppState = {
+          ...prev,
+          inputs: decodedInputs,
+        };
+        savePersistedState(merged);
+        return merged;
+      });
+      setActiveTab('gaps');
+      const cleanUrl = `${window.location.pathname}${window.location.search}`;
+      window.history.replaceState(null, '', cleanUrl);
+    };
+
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, [boot.loadedFromHash]);
 
   useEffect(() => {
     savePersistedState(state);
@@ -157,13 +230,32 @@ export default function App() {
     }));
   };
 
+  const handleCopyPreFilledLink = async (): Promise<boolean> => {
+    const shareUrl = buildPreFilledShareUrl(state.inputs);
+    return copyTextSafe(shareUrl);
+  };
+
+  const handleLogCheckIn = () => {
+    const entry = createCheckInFromInputs(engineInputs);
+    setScoreHistory((prev) => {
+      const next = [...prev, entry];
+      saveScoreHistory(next);
+      return next;
+    });
+  };
+
+  const handleClearScoreHistory = () => {
+    clearScoreHistory();
+    setScoreHistory([]);
+  };
+
   const handleSwitchTab = (tab: ActiveTab) => {
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
-    <div className="print-shell min-h-screen flex flex-col bg-[#0B0F15] text-slate-100 pb-20 md:pb-0">
+    <div className="print-shell min-h-screen flex flex-col bg-[#0B0F15] text-slate-100 pb-28 md:pb-0">
       {/* Solid #000000 Top Emblem Header Bar (seamless zero-border logo blending) */}
       <header
         data-testid="emblem-header"
@@ -171,11 +263,11 @@ export default function App() {
       >
         <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8">
           <div className="flex min-h-[64px] items-center justify-between gap-2 sm:gap-4 py-2">
-            {/* Brand Emblem + Title + Zero-PII Badge */}
+            {/* Brand Emblem + Title */}
             <button
               type="button"
               onClick={() => handleSwitchTab('intake')}
-              className="flex items-center gap-2 sm:gap-3.5 min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 rounded"
+              className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 rounded"
             >
               <img
                 src={afswLogo}
@@ -183,14 +275,9 @@ export default function App() {
                 data-testid="afsw-emblem-img"
                 className="h-10 w-10 sm:h-12 sm:w-12 shrink-0 object-contain border-0 bg-[#000000]"
               />
-              <div className="min-w-0">
-                <p className="font-display text-[13px] sm:text-lg font-bold tracking-tight text-white leading-snug">
-                  AFSW IFT &amp; DFT Readiness Planner
-                </p>
-                <span className="mt-0.5 block text-[10px] sm:text-[11px] font-medium text-slate-400 tracking-wide">
-                  100% On-Device • Zero PII
-                </span>
-              </div>
+              <p className="min-w-0 font-display text-sm sm:text-lg font-bold tracking-tight text-white leading-tight">
+                AFSW IFT &amp; DFT Readiness Planner
+              </p>
             </button>
 
             {/* Desktop Primary Navigation */}
@@ -225,17 +312,16 @@ export default function App() {
               })}
             </nav>
 
-            {/* Primary Export Action */}
-            <div className="shrink-0">
+            {/* Primary Export Action (hidden on mobile; Export/Import lives in Intake card) */}
+            <div className="hidden sm:block shrink-0">
               <button
                 type="button"
                 onClick={handleExportJson}
                 aria-label="Export Plan (.json)"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-[#131A24] px-2.5 sm:px-3.5 text-xs font-semibold text-slate-100 transition-colors hover:border-sky-500/60 hover:text-white whitespace-nowrap shrink-0"
+                className="hidden sm:inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-[#131A24] px-3.5 text-xs font-semibold text-slate-100 transition-colors hover:border-sky-500/60 hover:text-white whitespace-nowrap shrink-0"
               >
                 <Download className="h-4 w-4 text-sky-400 shrink-0" aria-hidden="true" />
-                <span className="hidden sm:inline">Export Plan (.json)</span>
-                <span className="sm:hidden">JSON</span>
+                <span>Export Plan (.json)</span>
               </button>
             </div>
           </div>
@@ -287,7 +373,7 @@ export default function App() {
               AFSW IFT &amp; DFT Readiness Planner
             </p>
             <p className="text-[11px] text-slate-300">
-              100% On-Device • Zero PII • {assessment.track.label} ({state.inputs.mode} Mode)
+              {assessment.track.label} ({state.inputs.mode} Mode)
             </p>
           </div>
         </div>
@@ -308,6 +394,7 @@ export default function App() {
             onChangeInputs={handleChangeInputs}
             onExportJson={handleExportJson}
             onImportJsonFile={handleImportJsonFile}
+            onCopyPreFilledLink={handleCopyPreFilledLink}
             onResetDefaults={handleResetDefaults}
             onContinueToGaps={() => handleSwitchTab('gaps')}
             importFeedback={importFeedback}
@@ -318,6 +405,9 @@ export default function App() {
           <GapDashboardTab
             inputs={engineInputs}
             assessment={assessment}
+            scoreHistory={scoreHistory}
+            onLogCheckIn={handleLogCheckIn}
+            onClearScoreHistory={handleClearScoreHistory}
             onOpenPlan={() => handleSwitchTab('plan')}
           />
         )}
@@ -325,6 +415,8 @@ export default function App() {
         {activeTab === 'plan' && (
           <PlanTab
             inputs={engineInputs}
+            nextIftDate={state.inputs.nextIftDate}
+            shipDate={state.inputs.shipDate}
             assessment={assessment}
             plan={plan}
             aarLogs={state.aarLogs}
@@ -333,6 +425,8 @@ export default function App() {
             onChangePlanViewMode={handleChangePlanViewMode}
             onToggleTravelMode={handleToggleTravelMode}
             onUpdateAar={handleUpdateAar}
+            onCopyPreFilledLink={handleCopyPreFilledLink}
+            onLaunchMockIftTimer={() => setIsTimerOpen(true)}
           />
         )}
 
@@ -343,9 +437,17 @@ export default function App() {
             onExportJson={handleExportJson}
             onImportJsonFile={handleImportJsonFile}
             onClearAarLogs={handleClearAarLogs}
+            onLaunchMockIftTimer={() => setIsTimerOpen(true)}
           />
         )}
       </main>
+
+      {/* Built-in Mock IFT Sequence & Rest Timer Modal */}
+      <MockIftTimerModal
+        open={isTimerOpen}
+        track={assessment.track}
+        onClose={() => setIsTimerOpen(false)}
+      />
 
       {/* Persistent Support & Compliance Footer (visible on all tabs and printed plans) */}
       <ComplianceFooter />
@@ -365,7 +467,7 @@ export default function App() {
                 type="button"
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => handleSwitchTab(tab.id)}
-                className={`flex flex-col items-center justify-center gap-1 min-h-[44px] transition-colors ${
+                className={`flex flex-col items-center justify-center gap-1 min-h-[44px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
                   isActive ? 'text-sky-400' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >

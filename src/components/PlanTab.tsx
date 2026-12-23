@@ -1,22 +1,31 @@
 import { useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   Briefcase,
   Check,
   CheckCircle2,
   ClipboardCheck,
   Copy,
   Flag,
+  Flame,
   Gauge,
   HeartPulse,
+  Link2,
   Printer,
   ShieldAlert,
   Target,
+  Timer,
   Zap,
 } from 'lucide-react';
 import { formatPlanForClipboard } from '../engine/planGenerator';
+import { copyTextSafe } from '../utils/clipboard';
+import {
+  evaluateAutoTaper,
+  IFT_TAPER_BANNER_TEXT,
+  SHIP_ZERO_INJURY_BANNER_TEXT,
+} from '../utils/taper';
 import { SwbSafetyBanner } from './SwbSafetyBanner';
-import { WarmupCooldownDrawers } from './WarmupCooldownDrawers';
 import type {
   AarEntry,
   AarLogMap,
@@ -29,6 +38,8 @@ import type {
 
 interface PlanTabProps {
   inputs: CandidateInputs;
+  nextIftDate: string;
+  shipDate: string;
   assessment: AssessmentResult;
   plan: MesocyclePlan;
   aarLogs: AarLogMap;
@@ -37,6 +48,8 @@ interface PlanTabProps {
   onChangePlanViewMode: (mode: PlanViewMode) => void;
   onToggleTravelMode: (dayId: string) => void;
   onUpdateAar: (dayId: string, patch: Partial<AarEntry>) => void;
+  onCopyPreFilledLink: () => Promise<boolean>;
+  onLaunchMockIftTimer: () => void;
 }
 
 const DEFAULT_AAR = (dayId: string): AarEntry => ({
@@ -61,32 +74,6 @@ function renderCoachBullet(bullet: string) {
     );
   }
   return <span className="text-slate-200">{bullet}</span>;
-}
-
-async function copyTextSafe(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fallback below when iframe blocks async Clipboard API
-  }
-  try {
-    const textarea = document.createElement('textarea');
-    textarea.value = text;
-    textarea.setAttribute('readonly', '');
-    textarea.style.position = 'fixed';
-    textarea.style.opacity = '0';
-    textarea.style.left = '-9999px';
-    document.body.appendChild(textarea);
-    textarea.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(textarea);
-    return ok;
-  } catch {
-    return false;
-  }
 }
 
 function InlineAarBox({
@@ -190,6 +177,7 @@ function DayCard({
   planViewMode,
   onToggleTravel,
   onUpdateAar,
+  onLaunchMockIftTimer,
 }: {
   day: DayPlan;
   travelMode: boolean;
@@ -197,9 +185,11 @@ function DayCard({
   planViewMode: PlanViewMode;
   onToggleTravel: () => void;
   onUpdateAar: (patch: Partial<AarEntry>) => void;
+  onLaunchMockIftTimer: () => void;
 }) {
   const isFullProtocol = planViewMode === 'full_protocol';
   const showSwbBanner = day.hasSwimBlock || day.isDryLandSwimSubstitute;
+  const isMockIftDay = day.id === 'w4-d5' || day.category === 'MOCK_IFT';
   const usingBodyweight =
     travelMode && Boolean(day.bodyweightBullets && day.bodyweightBullets.length > 0);
   const bullets = usingBodyweight ? day.bodyweightBullets! : day.coachBullets;
@@ -240,6 +230,18 @@ function DayCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0 print:hidden">
+          {isMockIftDay && (
+            <button
+              type="button"
+              data-testid="plan-launch-timer-btn"
+              onClick={onLaunchMockIftTimer}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-sky-500 whitespace-nowrap"
+            >
+              <Timer className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Launch Mock IFT Timer
+            </button>
+          )}
+
           {day.hasStrengthBlock && day.bodyweightBullets && day.bodyweightBullets.length > 0 && (
             <button
               type="button"
@@ -305,13 +307,6 @@ function DayCard({
                 ))}
               </div>
             )}
-
-            {/* Collapsible SWTW Warm-Up & Cool-Down Drawers in Focused Mode */}
-            <WarmupCooldownDrawers
-              dayId={day.id}
-              category={day.category}
-              inlineMode={false}
-            />
           </>
         ) : (
           /* ================= FULL PROTOCOL MODE ================= */
@@ -418,13 +413,6 @@ function DayCard({
                 </ul>
               </div>
             )}
-
-            {/* Inline Prescribed SWTW Warm-Up & Post-Workout Regeneration / Cool-Down Checklist */}
-            <WarmupCooldownDrawers
-              dayId={day.id}
-              category={day.category}
-              inlineMode
-            />
           </div>
         )}
 
@@ -437,6 +425,8 @@ function DayCard({
 
 export function PlanTab({
   inputs,
+  nextIftDate,
+  shipDate,
   assessment,
   plan,
   aarLogs,
@@ -445,14 +435,18 @@ export function PlanTab({
   onChangePlanViewMode,
   onToggleTravelMode,
   onUpdateAar,
+  onCopyPreFilledLink,
+  onLaunchMockIftTimer,
 }: PlanTabProps) {
   const [selectedWeek, setSelectedWeek] = useState<1 | 2 | 3 | 4>(1);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [linkCopyStatus, setLinkCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
 
   const week = plan.weeks.find((w) => w.weekNumber === selectedWeek) ?? plan.weeks[0];
   const completedThisWeek = week.days.filter((d) => aarLogs[d.id]?.completed).length;
   const isFullProtocol = planViewMode === 'full_protocol';
   const z2Zone = assessment.heartRate.zones[1];
+  const taper = evaluateAutoTaper(nextIftDate, shipDate);
 
   const tierShort =
     plan.tier === 1
@@ -476,10 +470,41 @@ export function PlanTab({
     }, 2600);
   };
 
+  const handleCopyPreFilledLink = async () => {
+    const ok = await onCopyPreFilledLink();
+    setLinkCopyStatus(ok ? 'copied' : 'error');
+    window.setTimeout(() => {
+      setLinkCopyStatus('idle');
+    }, 2600);
+  };
+
   return (
     <div className="space-y-5">
       {/* Screen View (hidden in print so the dedicated 4-week sheet prints cleanly) */}
       <div className="space-y-5 print:hidden">
+        {/* Auto-Taper Banners (48-Hour IFT Taper & Final-14-Day Zero-Injury Ship Rule) */}
+        {taper.iftTaperActive && (
+          <section
+            role="alert"
+            data-testid="ift-taper-banner"
+            className="flex items-start gap-3 rounded-xl border-2 border-amber-500/75 bg-amber-950/60 px-4 py-3.5 text-sm font-semibold text-amber-100 leading-relaxed"
+          >
+            <AlertTriangle className="h-5 w-5 shrink-0 text-amber-400 mt-0.5" aria-hidden="true" />
+            <p>{IFT_TAPER_BANNER_TEXT}</p>
+          </section>
+        )}
+
+        {taper.shipZeroInjuryActive && (
+          <section
+            role="alert"
+            data-testid="ship-zero-injury-banner"
+            className="flex items-start gap-3 rounded-xl border-2 border-red-500/80 bg-gradient-to-r from-red-950/80 via-red-950/70 to-amber-950/70 px-4 py-3.5 text-sm font-semibold text-red-100 leading-relaxed"
+          >
+            <ShieldAlert className="h-5 w-5 shrink-0 text-red-400 mt-0.5" aria-hidden="true" />
+            <p>{SHIP_ZERO_INJURY_BANNER_TEXT}</p>
+          </section>
+        )}
+
         {/* Prominent Persistent Segmented View Toggle at Top of 4-Week Plan Tab */}
         <section
           aria-label="Training Plan View Mode"
@@ -549,7 +574,7 @@ export function PlanTab({
               <span className={isFullProtocol ? 'font-semibold text-sky-300' : 'font-semibold text-slate-400'}>
                 Full Protocol
               </span>{' '}
-              — Complete human-performance breakdown with HR zones, RPE/RIR targets, inline SWTW warm-ups/cool-downs, and progression guardrails.
+              — Complete human-performance breakdown with HR zones, RPE/RIR targets, and progression guardrails.
             </p>
           </div>
         </section>
@@ -585,12 +610,12 @@ export function PlanTab({
               </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5">
               <button
                 type="button"
                 data-testid="copy-plan-btn"
                 onClick={handleCopyPlan}
-                className={`inline-flex min-h-[44px] w-full sm:w-auto sm:min-w-[215px] items-center justify-center gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                   copyStatus === 'copied'
                     ? 'border-emerald-500/60 bg-emerald-950/70 text-emerald-200'
                     : copyStatus === 'error'
@@ -612,6 +637,31 @@ export function PlanTab({
                   <>
                     <Copy className="h-4 w-4 text-sky-400" aria-hidden="true" />
                     Copy Plan for Email / Text
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                data-testid="plan-copy-link-btn"
+                onClick={handleCopyPreFilledLink}
+                className={`inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  linkCopyStatus === 'copied'
+                    ? 'border-emerald-500/60 bg-emerald-950/70 text-emerald-200'
+                    : linkCopyStatus === 'error'
+                      ? 'border-red-500/60 bg-red-950/70 text-red-200'
+                      : 'border-slate-700 bg-[#1A2332] text-slate-100 hover:border-sky-500/60 hover:text-white'
+                }`}
+              >
+                {linkCopyStatus === 'copied' ? (
+                  <>
+                    <Check className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+                    Pre-Filled Link Copied!
+                  </>
+                ) : (
+                  <>
+                    <Link2 className="h-4 w-4 text-sky-400" aria-hidden="true" />
+                    Copy Pre-Filled Link
                   </>
                 )}
               </button>
@@ -735,17 +785,30 @@ export function PlanTab({
               </p>
               {!isFullProtocol ? (
                 <p className="text-slate-400">
-                  Switch to <span className="text-sky-300 font-medium">Full Protocol</span> above for HR zones, RPE/RIR &amp; inline warm-ups.
+                  Switch to <span className="text-sky-300 font-medium">Full Protocol</span> above for HR zones, RPE/RIR &amp; progression guardrails.
                 </p>
               ) : (
                 <p className="inline-flex items-center gap-1.5 text-sky-300 font-medium">
                   <Activity className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  Full Protocol Active — SWTW Manual &amp; Guardrails Inline
+                  Full Protocol Active — HR Zones, RPE/RIR &amp; Guardrails Inline
                 </p>
               )}
             </div>
           )}
         </section>
+
+        {/* Compact Warm-Up & Cool-Down Reminder Callout */}
+        <aside
+          data-testid="warmup-cooldown-reminder"
+          aria-label="Warm-Up and Cool-Down Reminder"
+          className="flex items-start gap-2.5 rounded-xl border border-amber-500/35 bg-[#121923] px-4 py-3 text-xs sm:text-sm text-slate-200 leading-relaxed"
+        >
+          <Flame className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" aria-hidden="true" />
+          <p>
+            <span className="font-semibold text-white">Warm-Up &amp; Cool-Down Reminder:</span>{' '}
+            Always spend 5–10 minutes doing a dynamic warm-up before you start, and 5–10 minutes cooling down and stretching after every session.
+          </p>
+        </aside>
 
         {/* Monday–Sunday Day Cards */}
         <div className="space-y-3.5">
@@ -758,6 +821,7 @@ export function PlanTab({
               planViewMode={planViewMode}
               onToggleTravel={() => onToggleTravelMode(day.id)}
               onUpdateAar={(patch) => onUpdateAar(day.id, patch)}
+              onLaunchMockIftTimer={onLaunchMockIftTimer}
             />
           ))}
         </div>
@@ -765,6 +829,16 @@ export function PlanTab({
 
       {/* Print-Only Full 4-Week Sheet (synced dynamically to Focused or Full Protocol view) */}
       <div className="hidden print:block space-y-5">
+        {taper.iftTaperActive && (
+          <div className="rounded border-2 border-amber-700 p-2.5 text-xs font-bold">
+            {IFT_TAPER_BANNER_TEXT}
+          </div>
+        )}
+        {taper.shipZeroInjuryActive && (
+          <div className="rounded border-2 border-red-700 p-2.5 text-xs font-bold">
+            {SHIP_ZERO_INJURY_BANNER_TEXT}
+          </div>
+        )}
         <div className="rounded border-2 border-slate-900 p-3 space-y-1">
           <div className="flex items-center justify-between gap-2">
             <p className="text-[10px] font-bold uppercase tracking-wider">

@@ -22,7 +22,7 @@ export const SHALLOW_WATER_BLACKOUT_BANNER = {
 export const TRACK_STANDARDS: Record<TrackId, TrackStandard> = {
   enlisted_operator: {
     id: 'enlisted_operator',
-    label: 'Enlisted Special Warfare (PJ, CCT, TACP, SR)',
+    label: 'Enlisted SW (PJ, CCT, TACP, SR)',
     shortLabel: 'PJ / CCT / TACP / SR',
     category: 'Enlisted',
     effectiveDate: AETC_FORM_EFFECTIVE_DATE,
@@ -172,4 +172,6 @@ export const EMPTY_INTAKE_INPUTS: IntakeFormInputs = {
   impactYears: '1-2',
   priorInjury12m: false,
   dftTargets: { ...DEFAULT_DFT_TARGETS },
+  nextIftDate: '',
+  shipDate: '',
 };

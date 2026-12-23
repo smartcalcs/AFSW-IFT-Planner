@@ -3,8 +3,11 @@ import {
   Activity,
   Download,
   Droplets,
+  Flame,
+  HeartPulse,
   Moon,
   ShieldAlert,
+  Timer,
   Trash2,
   Upload,
   Utensils,
@@ -12,16 +15,23 @@ import {
 import { formatSecondsToMMSS } from '../engine/rulesEngine';
 import {
   OFFICIAL_IFT_SEQUENCE_RULES,
+  SWTW_AUXILIARY_SOFT_TISSUE,
+  SWTW_CONDITIONING_WARMUP,
+  SWTW_COOLDOWN_STRETCHES,
+  SWTW_CRAWL_WARMUP,
   SWTW_FOOD_GROUPS,
   SWTW_HR_TALK_RPE_CHART,
   SWTW_HYDRATION_CHART,
   SWTW_HYDRATION_GUIDELINES,
+  SWTW_IN_PLACE_WARMUP,
   SWTW_NUTRITION_GUIDELINES,
   SWTW_PERFORMANCE_PLATES,
   SWTW_POOR_SLEEP_CONSEQUENCES,
+  SWTW_REGEN_GUIDANCE,
   SWTW_RIR_CHART,
   SWTW_RPE_GUIDANCE,
   SWTW_RUCK_TECHNIQUE,
+  SWTW_RUNNING_WARMUP,
   SWTW_SLEEP_CHECKLIST,
   SWTW_SLEEP_INTRO,
 } from '../data/swtwReference';
@@ -34,12 +44,18 @@ interface PerformanceHubTabProps {
   onExportJson: () => void;
   onImportJsonFile: (file: File) => void;
   onClearAarLogs: () => void;
+  onLaunchMockIftTimer: () => void;
 }
 
-type HubSubTab = 'rpe_hr_rir' | 'fuel_hydration_sleep' | 'ruck_ift_rules';
+type HubSubTab =
+  | 'rpe_hr_rir'
+  | 'warmup_mobility'
+  | 'fuel_hydration_sleep'
+  | 'ruck_ift_rules';
 
 const SUB_TABS: { id: HubSubTab; label: string; shortLabel: string }[] = [
-  { id: 'rpe_hr_rir', label: 'RPE, HR & RIR', shortLabel: 'RPE, HR & RIR' },
+  { id: 'rpe_hr_rir', label: 'RPE, HR & RIR', shortLabel: 'RPE & HR' },
+  { id: 'warmup_mobility', label: 'Warm-Up & Mobility', shortLabel: 'Warm-Up' },
   {
     id: 'fuel_hydration_sleep',
     label: 'Fuel, Hydration & Sleep',
@@ -67,6 +83,7 @@ export function PerformanceHubTab({
   onExportJson,
   onImportJsonFile,
   onClearAarLogs,
+  onLaunchMockIftTimer,
 }: PerformanceHubTabProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [subTab, setSubTab] = useState<HubSubTab>('rpe_hr_rir');
@@ -117,7 +134,16 @@ export function PerformanceHubTab({
             </p>
           </div>
 
-          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2.5 shrink-0 print:hidden">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0 print:hidden">
+            <button
+              type="button"
+              data-testid="hub-launch-timer-btn"
+              onClick={onLaunchMockIftTimer}
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-sky-500 whitespace-nowrap"
+            >
+              <Timer className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Launch Mock IFT Timer
+            </button>
             <input
               ref={fileInputRef}
               type="file"
@@ -135,9 +161,9 @@ export function PerformanceHubTab({
             <button
               type="button"
               onClick={onExportJson}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-sky-500 whitespace-nowrap"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-[#1A2332] px-3 text-xs font-semibold text-slate-200 transition-colors hover:border-sky-500/60 hover:text-white whitespace-nowrap"
             >
-              <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <Download className="h-4 w-4 shrink-0 text-sky-400" aria-hidden="true" />
               Export Plan (.json)
             </button>
             <button
@@ -155,7 +181,7 @@ export function PerformanceHubTab({
         <div
           role="tablist"
           aria-label="Performance Hub Sections"
-          className="grid grid-cols-3 gap-1.5 rounded-lg bg-[#0B0F15] p-1 border border-slate-800 print:hidden"
+          className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-lg bg-[#0B0F15] p-1 border border-slate-800 print:hidden"
         >
           {SUB_TABS.map((tab) => {
             const active = subTab === tab.id;
@@ -464,7 +490,228 @@ export function PerformanceHubTab({
       )}
 
       {/* ===================================================================== */}
-      {/* SUB-TAB 2: FUEL, HYDRATION & SLEEP                                    */}
+      {/* SUB-TAB 2: WARM-UP & MOBILITY (READ-ONLY BULLET REFERENCE)            */}
+      {/* ===================================================================== */}
+      {subTab === 'warmup_mobility' && (
+        <div data-testid="hub-warmup-mobility-panel" className="space-y-6">
+          {/* Dynamic Warm-Up Protocols (Manual pp. 6-7) */}
+          <section className="rounded-xl border border-slate-800/90 bg-[#131A24] p-4 sm:p-6 space-y-5">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Flame className="h-5 w-5 shrink-0 text-amber-400" aria-hidden="true" />
+                <h2 className="font-display text-xl font-bold tracking-tight text-white">
+                  SWTW Dynamic Warm-Up Protocols (Manual pp. 6–7)
+                </h2>
+              </div>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                Read-only reference from the SWTW Pre-Accessions Manual. Spend 5–10 minutes warming up dynamically before training sessions, matching the warm-up style to your day&apos;s workout.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Running Warm-Up */}
+              <div className="rounded-lg border border-slate-800 bg-[#0D131C] p-4 space-y-2.5">
+                <div>
+                  <h3 className="text-sm font-semibold text-white">
+                    {SWTW_RUNNING_WARMUP.title}{' '}
+                    <span className="font-mono text-[11px] text-slate-400 font-normal">
+                      ({SWTW_RUNNING_WARMUP.sourcePage})
+                    </span>
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                    {SWTW_RUNNING_WARMUP.instructions}
+                  </p>
+                </div>
+                <ul className="space-y-1 text-xs text-slate-200 leading-relaxed">
+                  {SWTW_RUNNING_WARMUP.movements.map((m) => (
+                    <li key={m.num} className="flex items-start gap-2">
+                      <span
+                        aria-hidden="true"
+                        className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400"
+                      />
+                      <span>{m.movement}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* In-Place Warm-Up */}
+              <div className="rounded-lg border border-slate-800 bg-[#0D131C] p-4 space-y-2.5">
+                <div>
+                  <h3 className="text-sm font-semibold text-white">
+                    {SWTW_IN_PLACE_WARMUP.title}{' '}
+                    <span className="font-mono text-[11px] text-slate-400 font-normal">
+                      ({SWTW_IN_PLACE_WARMUP.sourcePage})
+                    </span>
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                    {SWTW_IN_PLACE_WARMUP.instructions}
+                  </p>
+                </div>
+                <ul className="space-y-1 text-xs text-slate-200 leading-relaxed">
+                  {SWTW_IN_PLACE_WARMUP.movements.map((m) => (
+                    <li key={m.num} className="flex items-start gap-2">
+                      <span
+                        aria-hidden="true"
+                        className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400"
+                      />
+                      <span>{m.movement}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Crawl Warm-Up */}
+              <div className="rounded-lg border border-slate-800 bg-[#0D131C] p-4 space-y-2.5">
+                <div>
+                  <h3 className="text-sm font-semibold text-white">
+                    {SWTW_CRAWL_WARMUP.title}{' '}
+                    <span className="font-mono text-[11px] text-slate-400 font-normal">
+                      ({SWTW_CRAWL_WARMUP.sourcePage})
+                    </span>
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                    {SWTW_CRAWL_WARMUP.instructions}
+                  </p>
+                </div>
+                <ul className="space-y-1 text-xs text-slate-200 leading-relaxed">
+                  {SWTW_CRAWL_WARMUP.movements.map((m) => (
+                    <li key={m.num} className="flex items-start gap-2">
+                      <span
+                        aria-hidden="true"
+                        className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400"
+                      />
+                      <span>{m.movement}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Conditioning Warm-Up Levels I-III */}
+              <div className="rounded-lg border border-slate-800 bg-[#0D131C] p-4 space-y-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-white">
+                    {SWTW_CONDITIONING_WARMUP.title}{' '}
+                    <span className="font-mono text-[11px] text-slate-400 font-normal">
+                      ({SWTW_CONDITIONING_WARMUP.sourcePage})
+                    </span>
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                    {SWTW_CONDITIONING_WARMUP.instructions}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-300 mb-1.5">
+                    8 Dynamic Movements (alternate with Back Pedal):
+                  </p>
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs text-slate-200">
+                    {SWTW_CONDITIONING_WARMUP.movements.map((m) => (
+                      <li key={m.num} className="flex items-start gap-2">
+                        <span
+                          aria-hidden="true"
+                          className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400"
+                        />
+                        <span>{m.movement}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="space-y-2 border-t border-slate-800/80 pt-2.5">
+                  {SWTW_CONDITIONING_WARMUP.levels.map((lvl) => (
+                    <div key={lvl.level} className="space-y-1">
+                      <p className="text-xs font-semibold text-white">
+                        {lvl.level}{' '}
+                        <span className="font-mono text-[11px] text-sky-300 font-normal tabular-nums">
+                          ({lvl.totalYards} yds)
+                        </span>
+                      </p>
+                      <ul className="space-y-0.5 text-[11px] text-slate-300 font-mono">
+                        {lvl.segments.map((seg, idx) => (
+                          <li key={idx}>• {seg}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Cool-Down Stretches & Soft-Tissue Mobility (Manual p. 10) */}
+          <section className="rounded-xl border border-slate-800/90 bg-[#131A24] p-4 sm:p-6 space-y-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <HeartPulse className="h-5 w-5 shrink-0 text-emerald-400" aria-hidden="true" />
+                <h2 className="font-display text-xl font-bold tracking-tight text-white">
+                  SWTW Cool-Down Stretches &amp; Soft-Tissue Mobility (Manual p. 10)
+                </h2>
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                {SWTW_REGEN_GUIDANCE}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Post-Workout Static Stretches */}
+              <div className="rounded-lg border border-slate-800 bg-[#0D131C] p-4 space-y-2.5">
+                <h3 className="text-sm font-semibold text-white">
+                  Cool-Down Post-Workout Static Stretches
+                </h3>
+                <ul className="space-y-1.5 text-xs text-slate-200 leading-relaxed">
+                  {SWTW_COOLDOWN_STRETCHES.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex items-baseline justify-between gap-3"
+                    >
+                      <span className="flex items-start gap-2 min-w-0">
+                        <span
+                          aria-hidden="true"
+                          className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"
+                        />
+                        <span>{item.name}</span>
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-400 shrink-0 tabular-nums">
+                        {item.duration}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Auxiliary Foam Roller & Tennis Ball */}
+              <div className="rounded-lg border border-slate-800 bg-[#0D131C] p-4 space-y-2.5">
+                <h3 className="text-sm font-semibold text-white">
+                  Auxiliary Pre / Post-Workout Soft-Tissue (Foam Roller &amp; Tennis Ball)
+                </h3>
+                <ul className="space-y-1.5 text-xs text-slate-200 leading-relaxed">
+                  {SWTW_AUXILIARY_SOFT_TISSUE.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex items-baseline justify-between gap-3"
+                    >
+                      <span className="flex items-start gap-2 min-w-0">
+                        <span
+                          aria-hidden="true"
+                          className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"
+                        />
+                        <span>{item.name}</span>
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-400 shrink-0 tabular-nums">
+                        {item.duration}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* SUB-TAB 3: FUEL, HYDRATION & SLEEP                                    */}
       {/* ===================================================================== */}
       {subTab === 'fuel_hydration_sleep' && (
         <div className="space-y-6">
@@ -762,13 +1009,23 @@ export function PerformanceHubTab({
 
           {/* Official IFT Sequence, Rest Intervals (2m/2m/10m/30m) & Strict Form Grading Rules */}
           <section className="rounded-xl border border-slate-800/90 bg-[#131A24] p-4 sm:p-6 space-y-4">
-            <div className="space-y-1">
-              <h2 className="font-display text-xl font-bold tracking-tight text-white">
-                Official IFT Sequence, Rest Intervals &amp; Strict Form Grading Rules
-              </h2>
-              <p className="text-xs text-slate-400">
-                AETC Form 1035 ({track.effectiveDate}) · Standard rest intervals: 2 min (Pull-Ups → Sit-Ups) · 2 min (Sit-Ups → Push-Ups) · 10 min (Push-Ups → Run) · 30 min (Run → Water Events).
-              </p>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="space-y-1">
+                <h2 className="font-display text-xl font-bold tracking-tight text-white">
+                  Official IFT Sequence, Rest Intervals &amp; Strict Form Grading Rules
+                </h2>
+                <p className="text-xs text-slate-400">
+                  AETC Form 1035 ({track.effectiveDate}) · Standard rest intervals: 2 min (Pull-Ups → Sit-Ups) · 2 min (Sit-Ups → Push-Ups) · 10 min (Push-Ups → Run) · 30 min (Run → Water Events).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onLaunchMockIftTimer}
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-sky-500 whitespace-nowrap print:hidden"
+              >
+                <Timer className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Launch Mock IFT Timer
+              </button>
             </div>
 
             {track.hasWaterEvents && <SwbSafetyBanner compact />}
