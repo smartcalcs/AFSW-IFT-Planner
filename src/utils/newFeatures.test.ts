@@ -16,6 +16,10 @@ import {
   formatSignedSecondsDelta,
 } from './scoreHistory';
 import { buildMockIftStages } from './iftTimerSequence';
+import {
+  INSTALL_FALLBACK_TIP,
+  isRunningStandalone,
+} from '../hooks/useInstallPrompt';
 import type { IntakeFormInputs, ScoreCheckIn } from '../types/afsw';
 
 test('shareLink round-trips non-PII intake inputs and sanitizes malformed hashes', () => {
@@ -237,4 +241,32 @@ test('formatRecruiterResultsMessage outputs clean zero-PII summary with track, s
   assert.equal(sereText.includes('Swim'), false);
   assert.equal(sereText.includes('Underwater'), false);
   assert.ok(sereText.includes('https://afsw-ift-planner.pages.dev/#data='));
+});
+
+test('isRunningStandalone detects display-mode standalone and iOS standalone accurately', () => {
+  assert.equal(
+    isRunningStandalone({
+      matchMedia: () => ({ matches: false }),
+      navigator: { standalone: false },
+    }),
+    false,
+  );
+  assert.equal(
+    isRunningStandalone({
+      matchMedia: (q) => ({ matches: q === '(display-mode: standalone)' }),
+      navigator: { standalone: false },
+    }),
+    true,
+  );
+  assert.equal(
+    isRunningStandalone({
+      matchMedia: () => ({ matches: false }),
+      navigator: { standalone: true },
+    }),
+    true,
+  );
+  assert.equal(
+    INSTALL_FALLBACK_TIP,
+    "To install: tap the browser Share or Menu icon, then select 'Add to Home Screen'.",
+  );
 });

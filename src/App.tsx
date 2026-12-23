@@ -4,7 +4,6 @@ import {
   CalendarDays,
   CheckCircle2,
   ClipboardList,
-  Download,
   Gauge,
 } from 'lucide-react';
 import afswLogo from './assets/afsw-logo.webp';
@@ -35,6 +34,7 @@ import { PlanTab } from './components/PlanTab';
 import { PerformanceHubTab } from './components/PerformanceHubTab';
 import { MockIftTimerModal } from './components/MockIftTimerModal';
 import { ComplianceFooter } from './components/ComplianceFooter';
+import { useInstallPrompt } from './hooks/useInstallPrompt';
 import type {
   AarEntry,
   ActiveTab,
@@ -92,6 +92,7 @@ export default function App() {
     loadScoreHistory(),
   );
   const [isTimerOpen, setIsTimerOpen] = useState(false);
+  const { isStandalone, triggerInstall } = useInstallPrompt();
   const [recruiterToast, setRecruiterToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const [importFeedback, setImportFeedback] = useState<{
@@ -336,19 +337,6 @@ export default function App() {
                 );
               })}
             </nav>
-
-            {/* Primary Export Action (hidden on mobile; Export/Import lives in Intake card) */}
-            <div className="hidden sm:block shrink-0">
-              <button
-                type="button"
-                onClick={handleExportJson}
-                aria-label="Export Plan (.json)"
-                className="hidden sm:inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-[#131A24] px-3.5 text-xs font-semibold text-slate-100 transition-colors hover:border-sky-500/60 hover:text-white whitespace-nowrap shrink-0"
-              >
-                <Download className="h-4 w-4 text-sky-400 shrink-0" aria-hidden="true" />
-                <span>Export Plan (.json)</span>
-              </button>
-            </div>
           </div>
 
           {/* Tablet (md to lg) horizontal nav strip */}
@@ -422,6 +410,8 @@ export default function App() {
             onResetDefaults={handleResetDefaults}
             onContinueToGaps={() => handleSwitchTab('gaps')}
             importFeedback={importFeedback}
+            isStandalone={isStandalone}
+            onTriggerInstall={triggerInstall}
           />
         )}
 
@@ -463,6 +453,8 @@ export default function App() {
             onImportJsonFile={handleImportJsonFile}
             onClearAarLogs={handleClearAarLogs}
             onLaunchMockIftTimer={() => setIsTimerOpen(true)}
+            isStandalone={isStandalone}
+            onTriggerInstall={triggerInstall}
           />
         )}
       </main>

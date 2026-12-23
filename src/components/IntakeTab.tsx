@@ -17,6 +17,8 @@ import {
   hasCompleteBiometrics,
   resolveCandidateInputs,
 } from '../utils/storage';
+import { InstallAppButton, InstallTipBanner } from './InstallAppButton';
+import type { InstallTriggerOutcome } from '../hooks/useInstallPrompt';
 import type {
   AssessmentMode,
   EquipmentLevel,
@@ -38,6 +40,8 @@ interface IntakeTabProps {
   onResetDefaults: () => void;
   onContinueToGaps: () => void;
   importFeedback: { type: 'success' | 'error'; text: string } | null;
+  isStandalone: boolean;
+  onTriggerInstall: () => Promise<InstallTriggerOutcome>;
 }
 
 const WEEKLY_DAY_OPTIONS: WeeklyDays[] = [3, 4, 5, 6];
@@ -54,10 +58,13 @@ export function IntakeTab({
   onResetDefaults,
   onContinueToGaps,
   importFeedback,
+  isStandalone,
+  onTriggerInstall,
 }: IntakeTabProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [swimError, setSwimError] = useState<string | null>(null);
+  const [showInstallTip, setShowInstallTip] = useState(false);
 
   const track = TRACK_STANDARDS[inputs.track];
   const biometricsEntered = hasCompleteBiometrics(inputs);
@@ -208,76 +215,16 @@ export function IntakeTab({
 
   return (
     <div className="space-y-6">
-      {/* Header + Local JSON Export/Import & Reset Form Toolbar */}
+      {/* Intro Header */}
       <section className="rounded-xl border border-slate-800/90 bg-[#131A24] p-4 sm:p-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="space-y-1.5 min-w-0">
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Candidate Readiness Intake
-            </h1>
-            <p className="text-sm text-slate-400 max-w-lg">
-              Enter your current AETC Form 1035 test scores, biometrics, and training history. All calculations run 100% locally in your browser with zero PII collected.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json,.json"
-              className="hidden"
-              aria-label="Import Plan JSON File"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) {
-                  onImportJsonFile(file);
-                  e.target.value = '';
-                }
-              }}
-            />
-
-            <button
-              type="button"
-              onClick={onExportJson}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#1A2332] px-3.5 text-xs font-semibold text-slate-200 transition-colors hover:border-sky-500/60 hover:text-white whitespace-nowrap shrink-0"
-            >
-              <Download className="h-4 w-4 text-sky-400" aria-hidden="true" />
-              Export Plan (.json)
-            </button>
-
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#1A2332] px-3.5 text-xs font-semibold text-slate-200 transition-colors hover:border-slate-500 hover:text-white whitespace-nowrap shrink-0"
-            >
-              <Upload className="h-4 w-4 text-slate-400" aria-hidden="true" />
-              Import Plan (.json)
-            </button>
-
-            <button
-              type="button"
-              data-testid="reset-form-btn"
-              onClick={handleResetForm}
-              className="inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border border-slate-700/90 bg-[#0D131C] px-3.5 text-xs font-semibold text-slate-300 transition-colors hover:border-red-500/50 hover:text-white whitespace-nowrap shrink-0"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              Reset Form
-            </button>
-          </div>
+        <div className="space-y-1.5 min-w-0">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
+            Candidate Readiness Intake
+          </h1>
+          <p className="text-sm text-slate-400 max-w-2xl">
+            Enter your current AETC Form 1035 test scores, biometrics, and training history. All calculations run 100% locally in your browser with zero PII collected.
+          </p>
         </div>
-
-        {importFeedback && (
-          <div
-            role="status"
-            className={`mt-3 rounded-lg border px-3.5 py-2.5 text-xs font-medium ${
-              importFeedback.type === 'success'
-                ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
-                : 'border-red-500/40 bg-red-950/60 text-red-200'
-            }`}
-          >
-            {importFeedback.text}
-          </div>
-        )}
       </section>
 
       {/* Main 2-Column Structured Form */}
@@ -951,6 +898,101 @@ export function IntakeTab({
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
+
+      {/* Bottom Backup & Reset Utility Bar (+ Unobtrusive Install App) */}
+      <section
+        aria-label="Backup & Reset"
+        data-testid="intake-backup-reset-bar"
+        className="rounded-xl border border-slate-800/90 bg-[#131A24] px-4 sm:px-5 py-4 space-y-3 print:hidden"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="space-y-0.5">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              Backup &amp; Reset
+            </h2>
+            <p className="text-xs text-slate-400">
+              Export or restore your local plan JSON, reset fields, or save this planner to your home screen.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-start gap-2 shrink-0">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              aria-label="Import Plan JSON File"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  onImportJsonFile(file);
+                  e.target.value = '';
+                }
+              }}
+            />
+
+            <button
+              type="button"
+              onClick={onExportJson}
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#1A2332] px-3.5 text-xs font-semibold text-slate-200 transition-colors hover:border-sky-500/60 hover:text-white whitespace-nowrap shrink-0"
+            >
+              <Download className="h-4 w-4 text-sky-400" aria-hidden="true" />
+              Export Plan (.json)
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#1A2332] px-3.5 text-xs font-semibold text-slate-200 transition-colors hover:border-slate-500 hover:text-white whitespace-nowrap shrink-0"
+            >
+              <Upload className="h-4 w-4 text-slate-400" aria-hidden="true" />
+              Import Plan (.json)
+            </button>
+
+            <button
+              type="button"
+              data-testid="reset-form-btn"
+              onClick={handleResetForm}
+              className="inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border border-slate-700/90 bg-[#0D131C] px-3.5 text-xs font-semibold text-slate-300 transition-colors hover:border-red-500/50 hover:text-white whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              Reset Form
+            </button>
+
+            <InstallAppButton
+              isStandalone={isStandalone}
+              onTriggerInstall={onTriggerInstall}
+              testId="intake-install-app-btn"
+              tipOpen={showInstallTip}
+              onManualTipToggle={(next) =>
+                setShowInstallTip((prev) => (typeof next === 'boolean' ? next : !prev))
+              }
+            />
+          </div>
+        </div>
+
+        {!isStandalone && showInstallTip && (
+          <div className="flex justify-start sm:justify-end">
+            <InstallTipBanner
+              testId="intake-install-app-btn-tip"
+              onDismiss={() => setShowInstallTip(false)}
+            />
+          </div>
+        )}
+
+        {importFeedback && (
+          <div
+            role="status"
+            className={`rounded-lg border px-3.5 py-2.5 text-xs font-medium ${
+              importFeedback.type === 'success'
+                ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
+                : 'border-red-500/40 bg-red-950/60 text-red-200'
+            }`}
+          >
+            {importFeedback.text}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

@@ -36,6 +36,8 @@ import {
   SWTW_SLEEP_INTRO,
 } from '../data/swtwReference';
 import { SwbSafetyBanner } from './SwbSafetyBanner';
+import { InstallAppButton } from './InstallAppButton';
+import type { InstallTriggerOutcome } from '../hooks/useInstallPrompt';
 import type { AarLogMap, AssessmentResult } from '../types/afsw';
 
 interface PerformanceHubTabProps {
@@ -45,6 +47,8 @@ interface PerformanceHubTabProps {
   onImportJsonFile: (file: File) => void;
   onClearAarLogs: () => void;
   onLaunchMockIftTimer: () => void;
+  isStandalone: boolean;
+  onTriggerInstall: () => Promise<InstallTriggerOutcome>;
 }
 
 type HubSubTab =
@@ -84,6 +88,8 @@ export function PerformanceHubTab({
   onImportJsonFile,
   onClearAarLogs,
   onLaunchMockIftTimer,
+  isStandalone,
+  onTriggerInstall,
 }: PerformanceHubTabProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [subTab, setSubTab] = useState<HubSubTab>('rpe_hr_rir');
@@ -1140,6 +1146,30 @@ export function PerformanceHubTab({
           </div>
         )}
       </section>
+
+      {/* Bottom Install App Utility Bar (auto-hidden when already installed/standalone) */}
+      {!isStandalone && (
+        <section
+          aria-label="Install App"
+          data-testid="hub-install-bar"
+          className="rounded-xl border border-slate-800/90 bg-[#131A24] px-4 sm:px-6 py-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between print:hidden"
+        >
+          <div className="space-y-0.5">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              Quick Access on Your Phone
+            </h2>
+            <p className="text-xs text-slate-400">
+              Save the readiness planner to your home screen for one-tap trackside access to your plan and Mock IFT Timer.
+            </p>
+          </div>
+
+          <InstallAppButton
+            isStandalone={isStandalone}
+            onTriggerInstall={onTriggerInstall}
+            testId="hub-install-app-btn"
+          />
+        </section>
+      )}
     </div>
   );
 }
