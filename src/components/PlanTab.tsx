@@ -11,8 +11,8 @@ import {
   Flame,
   Gauge,
   HeartPulse,
-  Link2,
   Printer,
+  Share2,
   ShieldAlert,
   Target,
   Timer,
@@ -48,7 +48,7 @@ interface PlanTabProps {
   onChangePlanViewMode: (mode: PlanViewMode) => void;
   onToggleTravelMode: (dayId: string) => void;
   onUpdateAar: (dayId: string, patch: Partial<AarEntry>) => void;
-  onCopyPreFilledLink: () => Promise<boolean>;
+  onCopyResultsForRecruiter: () => Promise<boolean>;
   onLaunchMockIftTimer: () => void;
 }
 
@@ -435,12 +435,12 @@ export function PlanTab({
   onChangePlanViewMode,
   onToggleTravelMode,
   onUpdateAar,
-  onCopyPreFilledLink,
+  onCopyResultsForRecruiter,
   onLaunchMockIftTimer,
 }: PlanTabProps) {
   const [selectedWeek, setSelectedWeek] = useState<1 | 2 | 3 | 4>(1);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
-  const [linkCopyStatus, setLinkCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [recruiterCopyStatus, setRecruiterCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
 
   const week = plan.weeks.find((w) => w.weekNumber === selectedWeek) ?? plan.weeks[0];
   const completedThisWeek = week.days.filter((d) => aarLogs[d.id]?.completed).length;
@@ -470,12 +470,12 @@ export function PlanTab({
     }, 2600);
   };
 
-  const handleCopyPreFilledLink = async () => {
-    const ok = await onCopyPreFilledLink();
-    setLinkCopyStatus(ok ? 'copied' : 'error');
+  const handleCopyResultsForRecruiter = async () => {
+    const ok = await onCopyResultsForRecruiter();
+    setRecruiterCopyStatus(ok ? 'copied' : 'error');
     window.setTimeout(() => {
-      setLinkCopyStatus('idle');
-    }, 2600);
+      setRecruiterCopyStatus('idle');
+    }, 3000);
   };
 
   return (
@@ -643,25 +643,25 @@ export function PlanTab({
 
               <button
                 type="button"
-                data-testid="plan-copy-link-btn"
-                onClick={handleCopyPreFilledLink}
+                data-testid="plan-copy-recruiter-btn"
+                onClick={handleCopyResultsForRecruiter}
                 className={`inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                  linkCopyStatus === 'copied'
+                  recruiterCopyStatus === 'copied'
                     ? 'border-emerald-500/60 bg-emerald-950/70 text-emerald-200'
-                    : linkCopyStatus === 'error'
+                    : recruiterCopyStatus === 'error'
                       ? 'border-red-500/60 bg-red-950/70 text-red-200'
                       : 'border-slate-700 bg-[#1A2332] text-slate-100 hover:border-sky-500/60 hover:text-white'
                 }`}
               >
-                {linkCopyStatus === 'copied' ? (
+                {recruiterCopyStatus === 'copied' ? (
                   <>
                     <Check className="h-4 w-4 text-emerald-400" aria-hidden="true" />
-                    Pre-Filled Link Copied!
+                    Copied!
                   </>
                 ) : (
                   <>
-                    <Link2 className="h-4 w-4 text-sky-400" aria-hidden="true" />
-                    Copy Pre-Filled Link
+                    <Share2 className="h-4 w-4 text-sky-400" aria-hidden="true" />
+                    Copy Results for Recruiter
                   </>
                 )}
               </button>

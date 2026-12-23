@@ -4,6 +4,7 @@ import {
   Check,
   ClipboardPlus,
   Printer,
+  Share2,
   ShieldAlert,
   Trash2,
   TrendingUp,
@@ -22,6 +23,7 @@ interface GapDashboardTabProps {
   scoreHistory: ScoreCheckIn[];
   onLogCheckIn: () => void;
   onClearScoreHistory: () => void;
+  onCopyResultsForRecruiter: () => Promise<boolean>;
   onOpenPlan: () => void;
 }
 
@@ -69,9 +71,11 @@ export function GapDashboardTab({
   scoreHistory,
   onLogCheckIn,
   onClearScoreHistory,
+  onCopyResultsForRecruiter,
   onOpenPlan,
 }: GapDashboardTabProps) {
   const [checkInSaved, setCheckInSaved] = useState(false);
+  const [recruiterCopyStatus, setRecruiterCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
 
   const {
     track,
@@ -100,6 +104,12 @@ export function GapDashboardTab({
     window.setTimeout(() => setCheckInSaved(false), 2400);
   };
 
+  const handleCopyForRecruiter = async () => {
+    const ok = await onCopyResultsForRecruiter();
+    setRecruiterCopyStatus(ok ? 'copied' : 'error');
+    window.setTimeout(() => setRecruiterCopyStatus('idle'), 3000);
+  };
+
   return (
     <div className="space-y-6">
       {/* Top Check-In Action Bar (localStorage Score History) */}
@@ -118,6 +128,31 @@ export function GapDashboardTab({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            data-testid="gaps-copy-recruiter-btn"
+            onClick={handleCopyForRecruiter}
+            className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border px-4 text-xs font-semibold transition-colors whitespace-nowrap ${
+              recruiterCopyStatus === 'copied'
+                ? 'border-emerald-500/60 bg-emerald-950/70 text-emerald-200'
+                : recruiterCopyStatus === 'error'
+                  ? 'border-red-500/60 bg-red-950/70 text-red-200'
+                  : 'border-slate-700 bg-[#1A2332] text-slate-100 hover:border-sky-500/60 hover:text-white'
+            }`}
+          >
+            {recruiterCopyStatus === 'copied' ? (
+              <>
+                <Check className="h-4 w-4 text-emerald-400 shrink-0" aria-hidden="true" />
+                Copied!
+              </>
+            ) : (
+              <>
+                <Share2 className="h-4 w-4 text-sky-400 shrink-0" aria-hidden="true" />
+                Copy Results for Recruiter
+              </>
+            )}
+          </button>
+
           <button
             type="button"
             data-testid="log-checkin-btn"

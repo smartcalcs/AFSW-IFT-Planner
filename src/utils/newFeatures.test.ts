@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EMPTY_INTAKE_INPUTS, TRACK_STANDARDS } from '../data/standards';
+import { evaluateAssessment } from '../engine/rulesEngine';
+import { generateMesocyclePlan } from '../engine/planGenerator';
+import { resolveCandidateInputs } from './storage';
 import {
   buildPreFilledShareUrl,
   decodeIntakeFromHash,
   encodeIntakeToHash,
+  formatRecruiterResultsMessage,
 } from './shareLink';
 import { evaluateAutoTaper } from './taper';
 import {
@@ -175,4 +179,62 @@ test('buildMockIftStages builds exact sequences for Enlisted, Officer, and SERE/
   assert.equal(eodStages.length, 7);
   assert.equal(sereStages.some((s) => s.isWaterStage), false);
   assert.equal(eodStages.some((s) => s.id === 'rest-run'), false);
+});
+
+test('formatRecruiterResultsMessage outputs clean zero-PII summary with track, scores vs mins, tier, top priority, and clickable #data= link', () => {
+  const swInputs: IntakeFormInputs = {
+    ...EMPTY_INTAKE_INPUTS,
+    track: 'enlisted_operator',
+    mode: 'IFT',
+    pullups: 10,
+    situps: 55,
+    pushups: 48,
+    runTime: '10:05',
+    swimTime: '11:45',
+    uwStatus: 'Pass',
+    poolDays: 3,
+  };
+  const swResolved = resolveCandidateInputs(swInputs);
+  const swAssessment = evaluateAssessment(swResolved);
+  const swPlan = generateMesocyclePlan(swResolved, swAssessment);
+  const swText = formatRecruiterResultsMessage(
+    swInputs,
+    swAssessment,
+    swPlan,
+    'https://afsw-ift-planner.pages.dev/',
+  );
+
+  assert.ok(swText.includes('Track: Enlisted SW (PJ, CCT, TACP, SR) | Mode: IFT'));
+  assert.ok(swText.includes(`Tier: ${swAssessment.tierLabel}`));
+  assert.ok(swText.includes(`Top Priority: ${swPlan.topPriorityTitle}`));
+  assert.ok(swText.includes('Pull-Ups'));
+  assert.ok(swText.includes('10 reps'));
+  assert.ok(swText.includes('500m'));
+  assert.ok(swText.includes('11:45'));
+  assert.ok(swText.includes('https://afsw-ift-planner.pages.dev/#data='));
+
+  // SERE omits water events cleanly
+  const sereInputs: IntakeFormInputs = {
+    ...EMPTY_INTAKE_INPUTS,
+    track: 'enlisted_sere',
+    mode: 'IFT',
+    pullups: 9,
+    situps: 52,
+    pushups: 44,
+    runTime: '10:40',
+  };
+  const sereResolved = resolveCandidateInputs(sereInputs);
+  const sereAssessment = evaluateAssessment(sereResolved);
+  const serePlan = generateMesocyclePlan(sereResolved, sereAssessment);
+  const sereText = formatRecruiterResultsMessage(
+    sereInputs,
+    sereAssessment,
+    serePlan,
+    'https://afsw-ift-planner.pages.dev/',
+  );
+
+  assert.ok(sereText.includes('Track: SERE Specialist (SERE) | Mode: IFT'));
+  assert.equal(sereText.includes('Swim'), false);
+  assert.equal(sereText.includes('Underwater'), false);
+  assert.ok(sereText.includes('https://afsw-ift-planner.pages.dev/#data='));
 });

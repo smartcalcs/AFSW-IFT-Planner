@@ -1,5 +1,9 @@
 import { sanitizeImportedState } from './storage';
-import type { IntakeFormInputs } from '../types/afsw';
+import type {
+  AssessmentResult,
+  IntakeFormInputs,
+  MesocyclePlan,
+} from '../types/afsw';
 
 const MAX_ENCODED_HASH_LENGTH = 8192;
 
@@ -62,6 +66,38 @@ export function buildPreFilledShareUrl(
 ): string {
   const baseHref = (currentHref ?? window.location.href).split('#')[0];
   return `${baseHref}${encodeIntakeToHash(inputs)}`;
+}
+
+/**
+ * Formats a clean, zero-PII, text-message-ready readiness summary for a recruiter,
+ * including the selected track/mode, current scores vs. official minimums,
+ * readiness tier & top priority, and clickable pre-filled URL at the bottom.
+ */
+export function formatRecruiterResultsMessage(
+  inputs: IntakeFormInputs,
+  assessment: AssessmentResult,
+  plan: MesocyclePlan,
+  currentHref?: string,
+): string {
+  const shareUrl = buildPreFilledShareUrl(inputs, currentHref);
+  const scoreLines = assessment.eventGaps.map(
+    (gap) => `- ${gap.name}: ${gap.currentDisplay} (Min: ${gap.minDisplay})`,
+  );
+
+  const lines = [
+    'Air Force Special Warfare Readiness Summary (Zero PII)',
+    `Track: ${assessment.track.label} | Mode: ${inputs.mode}`,
+    `Tier: ${assessment.tierLabel}`,
+    `Top Priority: ${plan.topPriorityTitle}`,
+    '',
+    'Current Scores vs. Official Minimums:',
+    ...scoreLines,
+    '',
+    'Open full dashboard & 4-week plan:',
+    shareUrl,
+  ];
+
+  return lines.join('\n');
 }
 
 /**

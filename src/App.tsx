@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   CalendarDays,
+  CheckCircle2,
   ClipboardList,
   Download,
   Gauge,
@@ -17,7 +18,10 @@ import {
   sanitizeImportedState,
   savePersistedState,
 } from './utils/storage';
-import { buildPreFilledShareUrl, decodeIntakeFromHash } from './utils/shareLink';
+import {
+  decodeIntakeFromHash,
+  formatRecruiterResultsMessage,
+} from './utils/shareLink';
 import { copyTextSafe } from './utils/clipboard';
 import {
   clearScoreHistory,
@@ -88,10 +92,20 @@ export default function App() {
     loadScoreHistory(),
   );
   const [isTimerOpen, setIsTimerOpen] = useState(false);
+  const [recruiterToast, setRecruiterToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const [importFeedback, setImportFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Cleanly remove #data=... from the URL after hydrating from a recruiter share link
   // and also handle same-tab #data=... navigation via hashchange.
@@ -230,9 +244,20 @@ export default function App() {
     }));
   };
 
-  const handleCopyPreFilledLink = async (): Promise<boolean> => {
-    const shareUrl = buildPreFilledShareUrl(state.inputs);
-    return copyTextSafe(shareUrl);
+  const handleCopyResultsForRecruiter = async (): Promise<boolean> => {
+    const summary = formatRecruiterResultsMessage(state.inputs, assessment, plan);
+    const ok = await copyTextSafe(summary);
+    if (ok) {
+      setRecruiterToast('Copied! Paste into a text or email to your recruiter');
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        setRecruiterToast(null);
+        toastTimerRef.current = null;
+      }, 3000);
+    }
+    return ok;
   };
 
   const handleLogCheckIn = () => {
@@ -276,7 +301,7 @@ export default function App() {
                 className="h-10 w-10 sm:h-12 sm:w-12 shrink-0 object-contain border-0 bg-[#000000]"
               />
               <p className="min-w-0 font-display text-sm sm:text-lg font-bold tracking-tight text-white leading-tight">
-                AFSW IFT &amp; DFT Readiness Planner
+                Air Force Special Warfare IFT &amp; DFT Readiness Planner
               </p>
             </button>
 
@@ -370,7 +395,7 @@ export default function App() {
           />
           <div>
             <p className="font-display text-lg font-bold tracking-tight text-white">
-              AFSW IFT &amp; DFT Readiness Planner
+              Air Force Special Warfare IFT &amp; DFT Readiness Planner
             </p>
             <p className="text-[11px] text-slate-300">
               {assessment.track.label} ({state.inputs.mode} Mode)
@@ -394,7 +419,6 @@ export default function App() {
             onChangeInputs={handleChangeInputs}
             onExportJson={handleExportJson}
             onImportJsonFile={handleImportJsonFile}
-            onCopyPreFilledLink={handleCopyPreFilledLink}
             onResetDefaults={handleResetDefaults}
             onContinueToGaps={() => handleSwitchTab('gaps')}
             importFeedback={importFeedback}
@@ -408,6 +432,7 @@ export default function App() {
             scoreHistory={scoreHistory}
             onLogCheckIn={handleLogCheckIn}
             onClearScoreHistory={handleClearScoreHistory}
+            onCopyResultsForRecruiter={handleCopyResultsForRecruiter}
             onOpenPlan={() => handleSwitchTab('plan')}
           />
         )}
@@ -425,7 +450,7 @@ export default function App() {
             onChangePlanViewMode={handleChangePlanViewMode}
             onToggleTravelMode={handleToggleTravelMode}
             onUpdateAar={handleUpdateAar}
-            onCopyPreFilledLink={handleCopyPreFilledLink}
+            onCopyResultsForRecruiter={handleCopyResultsForRecruiter}
             onLaunchMockIftTimer={() => setIsTimerOpen(true)}
           />
         )}
@@ -448,6 +473,19 @@ export default function App() {
         track={assessment.track}
         onClose={() => setIsTimerOpen(false)}
       />
+
+      {/* 3-Second Recruiter Copy Confirmation Toast */}
+      {recruiterToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="recruiter-copy-toast"
+          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-md rounded-xl border border-emerald-500/60 bg-[#0D1E1B]/95 px-4 py-3 text-xs sm:text-sm font-medium text-emerald-100 shadow-2xl backdrop-blur-md flex items-center gap-2.5 print:hidden"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+          <span>{recruiterToast}</span>
+        </div>
+      )}
 
       {/* Persistent Support & Compliance Footer (visible on all tabs and printed plans) */}
       <ComplianceFooter />

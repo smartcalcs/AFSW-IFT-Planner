@@ -2,9 +2,7 @@ import { useRef, useState } from 'react';
 import {
   ArrowRight,
   Calendar,
-  Check,
   Download,
-  Link2,
   RotateCcw,
   ShieldCheck,
   Upload,
@@ -37,7 +35,6 @@ interface IntakeTabProps {
   onChangeInputs: (next: IntakeFormInputs) => void;
   onExportJson: () => void;
   onImportJsonFile: (file: File) => void;
-  onCopyPreFilledLink: () => Promise<boolean>;
   onResetDefaults: () => void;
   onContinueToGaps: () => void;
   importFeedback: { type: 'success' | 'error'; text: string } | null;
@@ -54,7 +51,6 @@ export function IntakeTab({
   onChangeInputs,
   onExportJson,
   onImportJsonFile,
-  onCopyPreFilledLink,
   onResetDefaults,
   onContinueToGaps,
   importFeedback,
@@ -62,13 +58,6 @@ export function IntakeTab({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [swimError, setSwimError] = useState<string | null>(null);
-  const [linkCopyStatus, setLinkCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
-
-  const handleCopyLink = async () => {
-    const ok = await onCopyPreFilledLink();
-    setLinkCopyStatus(ok ? 'copied' : 'error');
-    window.setTimeout(() => setLinkCopyStatus('idle'), 2600);
-  };
 
   const track = TRACK_STANDARDS[inputs.track];
   const biometricsEntered = hasCompleteBiometrics(inputs);
@@ -246,31 +235,6 @@ export function IntakeTab({
                 }
               }}
             />
-
-            <button
-              type="button"
-              data-testid="intake-copy-link-btn"
-              onClick={handleCopyLink}
-              className={`inline-flex h-11 items-center justify-center gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                linkCopyStatus === 'copied'
-                  ? 'border-emerald-500/60 bg-emerald-950/70 text-emerald-200'
-                  : linkCopyStatus === 'error'
-                    ? 'border-red-500/60 bg-red-950/70 text-red-200'
-                    : 'border-sky-500/50 bg-sky-950/50 text-sky-100 hover:bg-sky-900/60 hover:text-white'
-              }`}
-            >
-              {linkCopyStatus === 'copied' ? (
-                <>
-                  <Check className="h-4 w-4 text-emerald-400" aria-hidden="true" />
-                  Pre-Filled Link Copied!
-                </>
-              ) : (
-                <>
-                  <Link2 className="h-4 w-4 text-sky-400" aria-hidden="true" />
-                  Copy Pre-Filled Link
-                </>
-              )}
-            </button>
 
             <button
               type="button"
