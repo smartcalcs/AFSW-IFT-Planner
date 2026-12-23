@@ -164,7 +164,7 @@ test('AETC Form 1035 exact standards match 5 grouped Career Track specification'
   assert.equal(TRACK_STANDARDS.enlisted_operator.runMinSec, 620);
   assert.equal(TRACK_STANDARDS.enlisted_operator.runCompSec, 590);
   assert.equal(TRACK_STANDARDS.enlisted_operator.swimMinSec, 750);
-  assert.equal(TRACK_STANDARDS.enlisted_operator.swimCompSec, 660);
+  assert.equal(TRACK_STANDARDS.enlisted_operator.swimCompSec, 600);
   assert.equal(TRACK_STANDARDS.enlisted_sere.hasWaterEvents, false);
   assert.equal(TRACK_STANDARDS.enlisted_sere.situpsMin, 48);
   assert.equal(TRACK_STANDARDS.enlisted_eod.pullupsMin, 6);
@@ -231,11 +231,14 @@ test('Tanaka HRmax and polarized run splits match exact formulas', () => {
   assert.ok(Math.abs(splits30.interval800MinSec - (2 * expectedLap3 - 10)) < 0.01);
   assert.ok(Math.abs(splits30.z2EasyMinSecPerMi - (420 + 90)) < 0.01);
 
-  // Swim splits 500m min 12:30 (750s)
-  const swim = calculateSwimSplits(500, 750, 660, 700);
+  // Swim splits 500m min 12:30 (750s), comp 10:00 (600s)
+  const swim = calculateSwimSplits(500, 750, 600, 700);
   assert.equal(formatSecondsToMMSS(swim.minPer100mSec), '2:30');
   assert.equal(formatSecondsToMMSS(swim.minPer50mSec), '1:15');
   assert.equal(Math.round(swim.minPer25mSec), 38);
+  assert.equal(formatSecondsToMMSS(swim.compPer100mSec), '2:00');
+  assert.equal(formatSecondsToMMSS(swim.compPer50mSec), '1:00');
+  assert.equal(Math.round(swim.compPer25mSec), 30);
 });
 
 test('Representative candidate profiles route to exact expected tiers, phases, and safety modifiers', () => {

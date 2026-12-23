@@ -1090,7 +1090,7 @@ function buildWeek4Deload(
             'Water Events (Pending Pool Access): Once you have a 25m pool + lifeguard, add the 30-min rest → 2×25m Underwater (3-min cycles) → Surface Swim',
           ]
         : [
-            `Water Events (After 30-min Rest): Supervised 2×25m Underwaters (3-min cycles) → ${track.swimDistanceMeters}m Timed Swim (Cutoff: ${formatSecondsToMMSS(track.swimMinSec ?? 900)} | Comp: ${formatSecondsToMMSS(track.swimCompSec ?? 660)})`,
+            `Water Events (After 30-min Rest): Supervised 2×25m Underwaters (3-min cycles) → ${track.swimDistanceMeters}m Timed Swim (Cutoff: ${formatSecondsToMMSS(track.swimMinSec ?? 900)} | Comp: ${formatSecondsToMMSS(track.swimCompSec ?? 600)})`,
           ]
       : ['Post-Test: Walk 10 minutes to cool down, hydrate, and log your new baseline scores in Tab 1!']),
   ];

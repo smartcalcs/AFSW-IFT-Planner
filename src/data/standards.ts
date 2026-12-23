@@ -42,7 +42,7 @@ export const TRACK_STANDARDS: Record<TrackId, TrackStandard> = {
     uwRequired: true,
     swimDistanceMeters: 500,
     swimMinSec: 12 * 60 + 30, // 12:30
-    swimCompSec: 11 * 60, // 11:00
+    swimCompSec: 10 * 60, // 10:00
   },
   enlisted_sere: {
     id: 'enlisted_sere',
