@@ -44,6 +44,30 @@ export default defineConfig(() => {
           }
         },
       },
+      // Copies root-level static files in public/ (e.g., Google Search Console
+      // verification HTML, robots.txt, sitemap.xml) into dist/ while keeping
+      // publicDir: false so subdirectories under public/assets/ are excluded.
+      {
+        name: 'copy-public-root-files',
+        apply: 'build' as const,
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          const publicRoot = path.resolve(__dirname, 'public');
+          if (fs.existsSync(distDir) && fs.existsSync(publicRoot)) {
+            for (const entry of fs.readdirSync(publicRoot, {withFileTypes: true})) {
+              if (entry.isFile()) {
+                fs.copyFileSync(
+                  path.join(publicRoot, entry.name),
+                  path.join(distDir, entry.name),
+                );
+              }
+            }
+          }
+        },
+      },
     ],
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.

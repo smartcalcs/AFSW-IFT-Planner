@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://afsw-ift-planner.pages.dev/sitemap.xml
