@@ -304,11 +304,20 @@ export function IntakeTab({
                 onChange={(e) => handleTrackChange(e.target.value as TrackId)}
                 className={inputBase}
               >
-                {TRACK_LIST.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.label}
-                  </option>
-                ))}
+                <optgroup label="Enlisted">
+                  {TRACK_LIST.filter((t) => t.category === 'Enlisted').map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Officer">
+                  {TRACK_LIST.filter((t) => t.category === 'Officer').map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
               <p className="mt-1.5 text-xs text-slate-400">
                 {track.hasWaterEvents

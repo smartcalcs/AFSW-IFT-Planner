@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_DFT_TARGETS,
   EMPTY_INTAKE_INPUTS,
+  TRACK_LIST,
   TRACK_STANDARDS,
 } from '../data/standards';
 import {
   getDefaultPersistedState,
   hasCompleteBiometrics,
+  normalizeTrackId,
   resolveCandidateInputs,
   sanitizeImportedState,
 } from '../utils/storage';
@@ -21,8 +23,8 @@ import {
   formatSecondsToMMSS,
 } from './rulesEngine';
 
-const SAMPLE_LOW_BMI_9T5: CandidateInputs = {
-  track: 'enlisted_9t5',
+const SAMPLE_LOW_BMI_OPERATOR: CandidateInputs = {
+  track: 'enlisted_operator',
   mode: 'IFT',
   pullups: 2,
   situps: 38,
@@ -141,11 +143,28 @@ const SAMPLE_HIGH_BMI_LEAN_TACPO: CandidateInputs = {
   dftTargets: { ...DEFAULT_DFT_TARGETS },
 };
 
-test('AETC Form 1035 exact standards match specification', () => {
-  assert.equal(TRACK_STANDARDS.enlisted_9t5.pullupsMin, 8);
-  assert.equal(TRACK_STANDARDS.enlisted_9t5.pullupsComp, 13);
-  assert.equal(TRACK_STANDARDS.enlisted_9t5.swimMinSec, 900);
+test('AETC Form 1035 exact standards match 5 grouped Career Track specification', () => {
+  assert.equal(TRACK_LIST.length, 5);
+  assert.deepEqual(
+    TRACK_LIST.map((t) => t.label),
+    [
+      'Enlisted Special Warfare (PJ, CCT, TACP, SR)',
+      'SERE Specialist (SERE)',
+      'Explosive Ordnance Disposal (EOD)',
+      'Officer — STO / CRO',
+      'Officer — TACPO',
+    ],
+  );
+  assert.equal(TRACK_STANDARDS.enlisted_operator.pullupsMin, 8);
+  assert.equal(TRACK_STANDARDS.enlisted_operator.pullupsComp, 13);
+  assert.equal(TRACK_STANDARDS.enlisted_operator.situpsMin, 50);
+  assert.equal(TRACK_STANDARDS.enlisted_operator.situpsComp, 70);
+  assert.equal(TRACK_STANDARDS.enlisted_operator.pushupsMin, 40);
+  assert.equal(TRACK_STANDARDS.enlisted_operator.pushupsComp, 70);
+  assert.equal(TRACK_STANDARDS.enlisted_operator.runMinSec, 620);
+  assert.equal(TRACK_STANDARDS.enlisted_operator.runCompSec, 590);
   assert.equal(TRACK_STANDARDS.enlisted_operator.swimMinSec, 750);
+  assert.equal(TRACK_STANDARDS.enlisted_operator.swimCompSec, 660);
   assert.equal(TRACK_STANDARDS.enlisted_sere.hasWaterEvents, false);
   assert.equal(TRACK_STANDARDS.enlisted_sere.situpsMin, 48);
   assert.equal(TRACK_STANDARDS.enlisted_eod.pullupsMin, 6);
@@ -158,7 +177,7 @@ test('AETC Form 1035 exact standards match specification', () => {
 });
 
 test('Biometrics BMI & WHtR classification covers all 5 bands with no gaps', () => {
-  const base = SAMPLE_LOW_BMI_9T5;
+  const base = SAMPLE_LOW_BMI_OPERATOR;
   // < 19.0
   const underweight = evaluateBiometrics({ ...base, heightFt: 5, heightIn: 11, weightLbs: 130 });
   assert.equal(underweight.categoryCode, 'UNDERWEIGHT');
@@ -220,8 +239,8 @@ test('Tanaka HRmax and polarized run splits match exact formulas', () => {
 });
 
 test('Representative candidate profiles route to exact expected tiers, phases, and safety modifiers', () => {
-  // 1. Low-BMI novice (9T5) -> Tier 1 / Phase 0, Rucking OFF, Pull-Up 0-3
-  const p1 = evaluateAssessment(SAMPLE_LOW_BMI_9T5);
+  // 1. Low-BMI novice -> Tier 1 / Phase 0, Rucking OFF, Pull-Up 0-3
+  const p1 = evaluateAssessment(SAMPLE_LOW_BMI_OPERATOR);
   assert.equal(p1.tier, 1);
   assert.equal(p1.phase, 'Phase 0');
   assert.equal(p1.ruckingGatedOff, true);
@@ -302,4 +321,23 @@ test('Fresh blank intake defaults preserve null/empty inputs through sanitizatio
   assert.equal(Number.isFinite(assessment.heartRate.hrMax), true);
   assert.equal(Number.isFinite(assessment.runSplits.lap400Sec), true);
   assert.equal(assessment.tier, 1);
+});
+
+test('Legacy localStorage track IDs map safely to Enlisted Special Warfare without breaking', () => {
+  for (const legacyId of ['enlisted_op_9t5', 'enlisted_op_std', 'enlisted_9t5', 'unknown_legacy']) {
+    assert.equal(normalizeTrackId(legacyId), 'enlisted_operator');
+    const migrated = sanitizeImportedState({
+      schemaVersion: 1,
+      inputs: { ...EMPTY_INTAKE_INPUTS, track: legacyId },
+      aarLogs: {},
+      travelModeByDay: {},
+      planViewMode: 'focused',
+    });
+    assert.ok(migrated);
+    assert.equal(migrated.inputs.track, 'enlisted_operator');
+    assert.equal(
+      TRACK_STANDARDS[migrated.inputs.track].label,
+      'Enlisted Special Warfare (PJ, CCT, TACP, SR)',
+    );
+  }
 });

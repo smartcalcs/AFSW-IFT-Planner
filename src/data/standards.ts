@@ -20,35 +20,11 @@ export const SHALLOW_WATER_BLACKOUT_BANNER = {
 };
 
 export const TRACK_STANDARDS: Record<TrackId, TrackStandard> = {
-  enlisted_9t5: {
-    id: 'enlisted_9t5',
-    label: 'Enlisted Operator — New Enlistee (9T5)',
-    shortLabel: '9T5 New Enlistee',
-    category: 'Enlisted Operator',
-    effectiveDate: AETC_FORM_EFFECTIVE_DATE,
-    pullupsTimeLimitMin: 2,
-    pullupsMin: 8,
-    pullupsComp: 13,
-    situpsTimeLimitMin: 2,
-    situpsMin: 50,
-    situpsComp: 70,
-    pushupsTimeLimitMin: 2,
-    pushupsMin: 40,
-    pushupsComp: 70,
-    runDistanceMiles: 1.5,
-    runMinSec: 10 * 60 + 20, // 10:20
-    runCompSec: 9 * 60 + 50, // 9:50
-    hasWaterEvents: true,
-    uwRequired: true,
-    swimDistanceMeters: 500,
-    swimMinSec: 15 * 60, // 15:00
-    swimCompSec: 11 * 60, // 11:00
-  },
   enlisted_operator: {
     id: 'enlisted_operator',
-    label: 'Enlisted Operator — Standard/Prior/Retrain (PJ, CCT, SR, TACP)',
-    shortLabel: 'PJ / CCT / SR / TACP',
-    category: 'Enlisted Operator',
+    label: 'Enlisted Special Warfare (PJ, CCT, TACP, SR)',
+    shortLabel: 'PJ / CCT / TACP / SR',
+    category: 'Enlisted',
     effectiveDate: AETC_FORM_EFFECTIVE_DATE,
     pullupsTimeLimitMin: 2,
     pullupsMin: 8,
@@ -70,9 +46,9 @@ export const TRACK_STANDARDS: Record<TrackId, TrackStandard> = {
   },
   enlisted_sere: {
     id: 'enlisted_sere',
-    label: 'Enlisted Combat Support — SERE',
+    label: 'SERE Specialist (SERE)',
     shortLabel: 'SERE',
-    category: 'Enlisted Combat Support',
+    category: 'Enlisted',
     effectiveDate: AETC_FORM_EFFECTIVE_DATE,
     pullupsTimeLimitMin: 2,
     pullupsMin: 8,
@@ -94,9 +70,9 @@ export const TRACK_STANDARDS: Record<TrackId, TrackStandard> = {
   },
   enlisted_eod: {
     id: 'enlisted_eod',
-    label: 'Enlisted Combat Support — EOD',
+    label: 'Explosive Ordnance Disposal (EOD)',
     shortLabel: 'EOD',
-    category: 'Enlisted Combat Support',
+    category: 'Enlisted',
     effectiveDate: AETC_FORM_EFFECTIVE_DATE,
     pullupsTimeLimitMin: 2,
     pullupsMin: 6,
@@ -167,7 +143,6 @@ export const TRACK_STANDARDS: Record<TrackId, TrackStandard> = {
 };
 
 export const TRACK_LIST: TrackStandard[] = [
-  TRACK_STANDARDS.enlisted_9t5,
   TRACK_STANDARDS.enlisted_operator,
   TRACK_STANDARDS.enlisted_sere,
   TRACK_STANDARDS.enlisted_eod,
@@ -176,7 +151,7 @@ export const TRACK_LIST: TrackStandard[] = [
 ];
 
 export const EMPTY_INTAKE_INPUTS: IntakeFormInputs = {
-  track: 'enlisted_9t5',
+  track: 'enlisted_operator',
   mode: 'IFT',
   pullups: null,
   situps: null,

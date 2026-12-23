@@ -1,5 +1,4 @@
 export type TrackId =
-  | 'enlisted_9t5'
   | 'enlisted_operator'
   | 'enlisted_sere'
   | 'enlisted_eod'
@@ -59,7 +58,7 @@ export interface TrackStandard {
   id: TrackId;
   label: string;
   shortLabel: string;
-  category: 'Enlisted Operator' | 'Enlisted Combat Support' | 'Officer';
+  category: 'Enlisted' | 'Officer';
   effectiveDate: string;
   pullupsTimeLimitMin: 1 | 2;
   pullupsMin: number;

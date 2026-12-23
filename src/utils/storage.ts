@@ -47,8 +47,22 @@ export function resolveCandidateInputs(form: IntakeFormInputs): CandidateInputs 
   };
 }
 
-function isValidTrack(track: unknown): track is TrackId {
-  return typeof track === 'string' && track in TRACK_STANDARDS;
+const LEGACY_TRACK_MAP: Record<string, TrackId> = {
+  enlisted_9t5: 'enlisted_operator',
+  enlisted_op_9t5: 'enlisted_operator',
+  enlisted_op_std: 'enlisted_operator',
+};
+
+export function normalizeTrackId(track: unknown): TrackId {
+  if (typeof track === 'string') {
+    if (track in LEGACY_TRACK_MAP) {
+      return LEGACY_TRACK_MAP[track];
+    }
+    if (track in TRACK_STANDARDS) {
+      return track as TrackId;
+    }
+  }
+  return EMPTY_INTAKE_INPUTS.track;
 }
 
 export function sanitizeImportedState(raw: unknown): PersistedAppState | null {
@@ -57,9 +71,7 @@ export function sanitizeImportedState(raw: unknown): PersistedAppState | null {
   const rawInputs = obj.inputs as Record<string, unknown> | undefined;
   if (!rawInputs || typeof rawInputs !== 'object') return null;
 
-  const track: TrackId = isValidTrack(rawInputs.track)
-    ? rawInputs.track
-    : EMPTY_INTAKE_INPUTS.track;
+  const track: TrackId = normalizeTrackId(rawInputs.track);
   const mode = rawInputs.mode === 'DFT' ? 'DFT' : 'IFT';
 
   const clampNum = (v: unknown, min: number, max: number, fallback: number) => {

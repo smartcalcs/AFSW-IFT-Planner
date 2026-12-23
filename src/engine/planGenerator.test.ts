@@ -12,9 +12,9 @@ import {
 
 const TEST_PROFILES: { id: string; inputs: CandidateInputs }[] = [
   {
-    id: 'low_bmi_9t5',
+    id: 'low_bmi_operator',
     inputs: {
-      track: 'enlisted_9t5',
+      track: 'enlisted_operator',
       mode: 'IFT',
       pullups: 2,
       situps: 38,
@@ -154,7 +154,7 @@ test('Top Priority Right Now identifies #1 bottleneck in plain English (0 pool d
     ...TEST_PROFILES[0].inputs,
     mode: 'IFT' as const,
     pullups: 3,
-    swimTime: '13:30',
+    swimTime: '12:15',
     uwStatus: 'Pass' as const,
     poolDays: 2 as const,
   };
