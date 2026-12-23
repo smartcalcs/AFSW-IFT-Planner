@@ -40,7 +40,6 @@ import type {
   ActiveTab,
   IntakeFormInputs,
   PersistedAppState,
-  PlanViewMode,
   ScoreCheckIn,
 } from './types/afsw';
 
@@ -166,13 +165,6 @@ export default function App() {
         ...prev.travelModeByDay,
         [dayId]: !prev.travelModeByDay[dayId],
       },
-    }));
-  };
-
-  const handleChangePlanViewMode = (mode: PlanViewMode) => {
-    setState((prev) => ({
-      ...prev,
-      planViewMode: mode,
     }));
   };
 
@@ -393,8 +385,7 @@ export default function App() {
         <div className="text-right font-mono text-[10px] text-slate-300">
           <p>{assessment.tierLabel}</p>
           <p>
-            {assessment.phase} · {assessment.phaseWeeksLabel} ·{' '}
-            {state.planViewMode === 'full_protocol' ? 'Full Protocol' : 'Focused'}
+            {assessment.phase} · {assessment.phaseWeeksLabel}
           </p>
         </div>
       </div>
@@ -436,8 +427,6 @@ export default function App() {
             plan={plan}
             aarLogs={state.aarLogs}
             travelModeByDay={state.travelModeByDay}
-            planViewMode={state.planViewMode}
-            onChangePlanViewMode={handleChangePlanViewMode}
             onToggleTravelMode={handleToggleTravelMode}
             onUpdateAar={handleUpdateAar}
             onCopyResultsForRecruiter={handleCopyResultsForRecruiter}
@@ -449,8 +438,6 @@ export default function App() {
           <PerformanceHubTab
             assessment={assessment}
             aarLogs={state.aarLogs}
-            onExportJson={handleExportJson}
-            onImportJsonFile={handleImportJsonFile}
             onClearAarLogs={handleClearAarLogs}
             onLaunchMockIftTimer={() => setIsTimerOpen(true)}
             isStandalone={isStandalone}

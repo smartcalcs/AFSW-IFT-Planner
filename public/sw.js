@@ -1,4 +1,4 @@
-const CACHE_NAME = 'afsw-planner-static-v1';
+const CACHE_NAME = 'afsw-planner-v2';
 const CORE_ASSETS = [
   './',
   './manifest.json',
@@ -39,33 +39,24 @@ self.addEventListener('fetch', (event) => {
   // Strictly same-origin only — zero external requests
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for HTML navigations so app updates appear immediately
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.ok && response.type === 'basic') {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(() => caches.match(request).then((cached) => cached || caches.match('./'))),
-    );
-    return;
-  }
-
-  // Cache-first for same-origin static assets
+  // Network-first for all same-origin requests so updates load immediately
   event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) return cached;
-      return fetch(request).then((response) => {
+    fetch(request)
+      .then((response) => {
         if (response && response.ok && response.type === 'basic') {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
         }
         return response;
-      });
-    }),
+      })
+      .catch(() =>
+        caches.match(request).then((cached) => {
+          if (cached) return cached;
+          if (request.mode === 'navigate') {
+            return caches.match('./').then((fallback) => fallback || Response.error());
+          }
+          return Response.error();
+        }),
+      ),
   );
 });

@@ -1,14 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_DFT_TARGETS, EMPTY_INTAKE_INPUTS } from '../data/standards';
+import { OFFICIAL_IFT_SEQUENCE_RULES } from '../data/swtwReference';
 import { resolveCandidateInputs } from '../utils/storage';
-import type { CandidateInputs } from '../types/afsw';
+import type { CandidateInputs, WeeklyDays } from '../types/afsw';
 import { evaluateAssessment } from './rulesEngine';
 import {
+  EFFORT_EASY,
+  EFFORT_HARD,
+  EFFORT_OFF,
+  EFFORT_STEADY,
+  evaluateDomainProfile,
   formatPlanForClipboard,
   generateMesocyclePlan,
   WEEK4_TAPER_SUMMARY,
 } from './planGenerator';
+
+const ALLOWED_EFFORT_LABELS = new Set([
+  EFFORT_EASY,
+  EFFORT_STEADY,
+  EFFORT_HARD,
+  EFFORT_OFF,
+]);
 
 const TEST_PROFILES: { id: string; inputs: CandidateInputs }[] = [
   {
@@ -177,7 +190,171 @@ test('Top Priority Right Now identifies #1 bottleneck in plain English (0 pool d
   assert.ok(planTier3.topPriorityMessage.length > 30);
 });
 
-test('Tier 1 & Tier 2/3 plans use clean Monday–Sunday coach bullets (2–4 per day) without RPE/RIR jargon', () => {
+test('Modular event-by-event programming pairs advanced run/swim with foundation pull-ups when only pull-ups lag', () => {
+  const mixedInputs: CandidateInputs = {
+    track: 'enlisted_operator',
+    mode: 'IFT',
+    pullups: 5, // Below 8-rep minimum -> foundation pull-ups
+    situps: 72, // Competitive
+    pushups: 66, // Competitive
+    runTime: '9:30', // Advanced (<= 9:50 comp)
+    swimTime: '9:50', // Advanced (<= 10:00 comp)
+    uwStatus: 'Pass',
+    age: 22,
+    sex: 'M',
+    heightFt: 5,
+    heightIn: 11,
+    weightLbs: 175,
+    waistIn: 31,
+    weeklyDays: 6,
+    equipment: 'Full Gym',
+    poolDays: 2,
+    impactLevel: 'High',
+    impactYears: '2-3',
+    priorInjury12m: false,
+    dftTargets: { ...DEFAULT_DFT_TARGETS },
+  };
+
+  const assessment = evaluateAssessment(mixedInputs);
+  const domain = evaluateDomainProfile(mixedInputs, assessment);
+  assert.equal(domain.pullUpLevel, 'foundation');
+  assert.equal(domain.runLevel, 'advanced');
+  assert.equal(domain.swimLevel, 'advanced');
+  assert.equal(domain.bottleneck, 'pullups');
+
+  const plan = generateMesocyclePlan(mixedInputs, assessment);
+  const w1Text = plan.weeks[0].days.map((d) => d.coachBullets.join(' ')).join('\n');
+
+  // Advanced track intervals (800m) + advanced fin swim (1,000m) are NOT downgraded
+  assert.match(w1Text, /800m at goal pace/i);
+  assert.match(w1Text, /1,000m continuous fin swim/i);
+  assert.match(w1Text, /500m smooth CSS/i);
+
+  // Foundation pull-up building (2 full rounds of 1-2-3-2-1 pyramid + 3-round core/leg finisher)
+  assert.match(w1Text, /2 full rounds of 1-2-3-2-1/i);
+  assert.match(w1Text, /1-min plank, 20 four-count flutter kicks, and 15 lunges per leg/i);
+
+  // Auto-injected Pull-Up Weak-Point Finisher on 2-3 training days
+  const finisherDays = plan.weeks[0].days.filter((d) =>
+    d.coachBullets.some((b) => /Weak-Point Finisher \(10 min – Pull-Ups\)/i.test(b)),
+  );
+  assert.ok(
+    finisherDays.length >= 2 && finisherDays.length <= 3,
+    `Expected 2-3 Pull-Up finisher days, got ${finisherDays.length}`,
+  );
+});
+
+test('Weekly Training Days (3, 4, 5, 6) are genuinely honored with active combo days vs Rest days', () => {
+  const baseInputs: CandidateInputs = {
+    track: 'enlisted_operator',
+    mode: 'IFT',
+    pullups: 10,
+    situps: 60,
+    pushups: 55,
+    runTime: '10:00',
+    swimTime: '11:30',
+    uwStatus: 'Pass',
+    age: 22,
+    sex: 'M',
+    heightFt: 5,
+    heightIn: 10,
+    weightLbs: 170,
+    waistIn: 31,
+    weeklyDays: 3,
+    equipment: 'Full Gym',
+    poolDays: 2,
+    impactLevel: 'Moderate',
+    impactYears: '1-2',
+    priorInjury12m: false,
+    dftTargets: { ...DEFAULT_DFT_TARGETS },
+  };
+
+  for (const daysChoice of [3, 4, 5, 6] as WeeklyDays[]) {
+    const inputs = { ...baseInputs, weeklyDays: daysChoice };
+    const assessment = evaluateAssessment(inputs);
+    const plan = generateMesocyclePlan(inputs, assessment);
+    assert.equal(plan.effectiveTrainingDays, daysChoice);
+
+    for (const wk of plan.weeks.slice(0, 3)) {
+      const active = wk.days.filter((d) => d.category !== 'REST');
+      const rest = wk.days.filter((d) => d.category === 'REST');
+      assert.equal(
+        active.length,
+        daysChoice,
+        `Expected ${daysChoice} active days in W${wk.weekNumber}, got ${active.length}`,
+      );
+      assert.equal(rest.length, 7 - daysChoice);
+
+      // Every active day is a legit 45-60 min session
+      for (const d of active) {
+        assert.ok(
+          d.estDurationMin >= 45 && d.estDurationMin <= 60,
+          `${daysChoice}-day W${wk.weekNumber} ${d.dayLabel} duration ${d.estDurationMin} outside 45-60m`,
+        );
+      }
+
+      // Every week still hits strength, run, and swim (2x/wk) even on 3 & 4-day combo schedules
+      assert.ok(active.some((d) => d.hasStrengthBlock));
+      assert.ok(active.some((d) => d.runMiles > 0));
+      assert.equal(active.filter((d) => d.hasSwimBlock).length, 2);
+
+      // Every week has 2-3 Weak-Point Finishers
+      const finishers = active.filter((d) =>
+        d.coachBullets.some((b) => b.includes('Weak-Point Finisher (10 min')),
+      );
+      assert.ok(
+        finishers.length >= 2 && finishers.length <= 3,
+        `${daysChoice}-day W${wk.weekNumber} had ${finishers.length} Weak-Point Finishers`,
+      );
+    }
+  }
+});
+
+test('Upgraded workouts meet 45-60 min volume targets (500-700m foundation swims, 2-round pyramids, lower/core blocks, SERE/EOD conditioning)', () => {
+  // 1. Foundation swim + 6-rep pull-up pyramid check
+  const foundInputs: CandidateInputs = {
+    ...TEST_PROFILES[0].inputs,
+    pullups: 6,
+    weeklyDays: 6,
+    poolDays: 2,
+  };
+  const foundPlan = generateMesocyclePlan(foundInputs, evaluateAssessment(foundInputs));
+  const w1 = foundPlan.weeks[0];
+  // Tue swim: 100m warm-up + 8x50m + 50m cool-down = 550m
+  assert.match(w1.days[1].coachBullets.join(' '), /100m easy/i);
+  assert.match(w1.days[1].coachBullets.join(' '), /8 × 50m/i);
+  assert.match(w1.days[1].coachBullets.join(' '), /550m total/i);
+  // Thu pull-ups: 2 full rounds of 1-2-3-4-3-2-1 + 3-round core/leg finisher
+  assert.match(w1.days[3].coachBullets.join(' '), /2 full rounds of 1-2-3-4-3-2-1/i);
+  assert.match(w1.days[3].coachBullets.join(' '), /1-min plank, 20 four-count flutter kicks, and 15 lunges per leg/i);
+  // Fri swim: 100m warm-up + 12x25m + 100m cool-down = 500m
+  assert.match(w1.days[4].coachBullets.join(' '), /12 × 25m/i);
+  assert.match(w1.days[4].coachBullets.join(' '), /500m total/i);
+
+  // 2. Non-water healthy SERE Friday gets 25-min steady run / 3-round leg/core circuit
+  const healthySere: CandidateInputs = {
+    ...TEST_PROFILES[1].inputs,
+    age: 22,
+    weightLbs: 175,
+    waistIn: 32,
+    priorInjury12m: false,
+    pullups: 12,
+    situps: 65,
+    pushups: 60,
+    runTime: '10:15',
+    weeklyDays: 6,
+  };
+  const serePlan = generateMesocyclePlan(healthySere, evaluateAssessment(healthySere));
+  const sereFri = serePlan.weeks[0].days[4];
+  assert.match(sereFri.coachBullets.join(' '), /25-min steady run/i);
+  assert.match(sereFri.coachBullets.join(' '), /3-round leg\/core circuit/i);
+  assert.ok(sereFri.estDurationMin >= 50 && sereFri.estDurationMin <= 60);
+});
+
+test('All plans use ONLY plain-English effort labels with ZERO HR zones, BPM, Tanaka, RPE, RIR, or obsolete 15:00 swim cutoff text', () => {
+  const forbiddenPattern =
+    /\bRPE\b|\bRIR\b|\bHRmax\b|\bTanaka\b|\bbpm\b|\bZone\s*[1-5]\b|\bZ[1-5]\b|Full Protocol|Energy System/i;
+
   for (const profile of TEST_PROFILES) {
     const assessment = evaluateAssessment(profile.inputs);
     const plan = generateMesocyclePlan(profile.inputs, assessment);
@@ -196,16 +373,42 @@ test('Tier 1 & Tier 2/3 plans use clean Monday–Sunday coach bullets (2–4 per
       ];
       week.days.forEach((day, idx) => {
         assert.equal(day.dayLabel, expectedDays[idx]);
-        assert.ok(day.title.startsWith(expectedDays[idx]), `Expected ${day.title} to start with ${expectedDays[idx]}`);
         assert.ok(
-          day.coachBullets.length >= 2 && day.coachBullets.length <= 4,
-          `${profile.id} W${week.weekNumber} ${day.dayLabel} has ${day.coachBullets.length} bullets`,
+          day.title.startsWith(expectedDays[idx]),
+          `Expected ${day.title} to start with ${expectedDays[idx]}`,
         );
-        const joined = day.coachBullets.join(' ');
-        assert.doesNotMatch(joined, /\bRPE\b|\bRIR\b/i, `Found jargon in ${day.title}: ${joined}`);
+        assert.ok(
+          ALLOWED_EFFORT_LABELS.has(day.hrZoneTarget),
+          `Unexpected effort label: ${day.hrZoneTarget}`,
+        );
+        assert.ok(
+          ALLOWED_EFFORT_LABELS.has(day.rpeTarget),
+          `Unexpected effort label: ${day.rpeTarget}`,
+        );
+
+        const joined = [
+          day.title,
+          ...day.coachBullets,
+          ...(day.bodyweightBullets ?? []),
+          ...day.safetyReminders,
+          day.fullProtocol.hrZoneDetail,
+          day.fullProtocol.rpeRirDetail,
+        ].join(' ');
+        assert.doesNotMatch(joined, forbiddenPattern, `Found jargon in ${day.title}: ${joined}`);
       });
     }
+
+    const clipboard = formatPlanForClipboard(profile.inputs, assessment, plan, 1);
+    assert.doesNotMatch(clipboard, forbiddenPattern, `Found jargon in clipboard for ${profile.id}`);
   }
+
+  // Verify OFFICIAL_IFT_SEQUENCE_RULES Surface Swim removed 15:00 New Enlistee (9T5)
+  const swimRule = OFFICIAL_IFT_SEQUENCE_RULES.find((r) => r.order === 6);
+  assert.ok(swimRule);
+  const swimText = swimRule.gradingStandards.join(' ');
+  assert.doesNotMatch(swimText, /15:00|9T5/i);
+  assert.match(swimText, /12:30/);
+  assert.match(swimText, /10:00/);
 });
 
 test('Week 4 Deload & Mock IFT cuts volume in half Mon–Tue, takes Wed–Thu off, and runs Mock IFT on Friday', () => {
@@ -296,59 +499,8 @@ test('formatPlanForClipboard outputs recruiter-ready plain text with scores, top
   const sereInputs = TEST_PROFILES[1].inputs;
   const sereAssessment = evaluateAssessment(sereInputs);
   const serePlan = generateMesocyclePlan(sereInputs, sereAssessment);
-  const sereText = formatPlanForClipboard(sereInputs, sereAssessment, serePlan, 1, 'focused');
+  const sereText = formatPlanForClipboard(sereInputs, sereAssessment, serePlan, 1);
   assert.doesNotMatch(sereText, /WATER SAFETY REMINDER:/);
-  assert.doesNotMatch(sereText, /\bRPE\b|\bRIR\b/);
-
-  // Full Protocol clipboard includes HR zones, RPE/RIR, Session Intent, Energy System, SWTW Warm-Up, and Guardrails
-  const fullText = formatPlanForClipboard(inputs, assessment, plan, 1, 'full_protocol');
-  assert.match(fullText, /FULL PROTOCOL BRIEF/);
-  assert.match(fullText, /Tanaka HRmax:/);
-  assert.match(fullText, /Intent:/);
-  assert.match(fullText, /Energy System:/);
-  assert.match(fullText, /HR Target:/);
-  assert.match(fullText, /RPE \/ RIR:/);
-  assert.match(fullText, /Prescribed Warm-Up:/);
-  assert.match(fullText, /Cool-Down \/ Regen:/);
-  assert.match(fullText, /Guardrail:/);
-});
-
-test('Full Protocol populates session intent, energy systems, Tanaka BPM, RPE/RIR, SWTW warm-up, and active demographic/biometric cues', () => {
-  for (const profile of TEST_PROFILES) {
-    const assessment = evaluateAssessment(profile.inputs);
-    const plan = generateMesocyclePlan(profile.inputs, assessment);
-
-    for (const week of plan.weeks) {
-      for (const day of week.days) {
-        const fp = day.fullProtocol;
-        assert.ok(fp.sessionIntent.length > 15);
-        assert.ok(fp.energySystem.length > 10);
-        assert.match(fp.hrZoneDetail, /bpm/i);
-        assert.match(fp.rpeRirDetail, /RPE/i);
-        assert.ok(fp.swtwWarmupLabel.includes('SWTW Manual'));
-        assert.equal(fp.protocolItems.length, day.coachBullets.length);
-        for (const item of fp.protocolItems) {
-          assert.ok(item.effortCue.length > 5);
-        }
-      }
-    }
-  }
-
-  // Verify 38yo injured High-BMI SERE triggers Age 35+, High-BMI, Prior Injury, and +10% Cap cues
-  const injuredSere = TEST_PROFILES[1].inputs;
-  const injuredPlan = generateMesocyclePlan(injuredSere, evaluateAssessment(injuredSere));
-  const monCues = injuredPlan.weeks[0].days[0].fullProtocol.coachingCues.join(' ');
-  assert.match(monCues, /\+10% per 30 days/i);
-  assert.match(monCues, /Age 35\+ Tendon/i);
-  assert.match(monCues, /High-BMI Joint Protection/i);
-  assert.match(monCues, /Prior 12-Month Injury/i);
-
-  // Verify Female officer triggers Female Athlete & REDs (~45 kcal/kg FFM) cue
-  const femaleSto = TEST_PROFILES[2].inputs;
-  const femalePlan = generateMesocyclePlan(femaleSto, evaluateAssessment(femaleSto));
-  const femCues = femalePlan.weeks[0].days[0].fullProtocol.coachingCues.join(' ');
-  assert.match(femCues, /45 kcal\/kg FFM/i);
-  assert.match(femCues, /3×\/wk/i);
 });
 
 test('Blank fresh-visit inputs generate a valid 4-week plan without NaN values', () => {

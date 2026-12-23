@@ -5,13 +5,31 @@ import type {
   DayFullProtocol,
   DayPlan,
   MesocyclePlan,
-  PlanViewMode,
   ProtocolSetDetail,
   WeekPlan,
   WorkoutBlock,
 } from '../types/afsw';
 
 type RawDayPlan = Omit<DayPlan, 'fullProtocol'>;
+
+export const EFFORT_EASY = 'Easy Pace (can hold a conversation)';
+export const EFFORT_STEADY = 'Steady Pace (tough but controlled)';
+export const EFFORT_HARD = 'Hard / Test Pace';
+export const EFFORT_OFF = 'Off Day';
+
+export type PullUpLevel = 'foundation_low' | 'foundation' | 'competitive' | 'advanced';
+export type CalisthenicsLevel = 'foundation' | 'advanced';
+export type RunningLevel = 'foundation' | 'competitive' | 'advanced';
+export type SwimmingLevel = 'none' | 'no_pool' | 'foundation' | 'advanced';
+export type BottleneckEventId = 'pullups' | 'pushups' | 'situps' | 'run' | 'swim' | 'uw';
+
+export interface DomainProfile {
+  pullUpLevel: PullUpLevel;
+  calisthenicsLevel: CalisthenicsLevel;
+  runLevel: RunningLevel;
+  swimLevel: SwimmingLevel;
+  bottleneck: BottleneckEventId;
+}
 
 function round1(n: number): number {
   return Number(n.toFixed(1));
@@ -23,6 +41,147 @@ function clamp(n: number, min: number, max: number): number {
 
 export const WEEK4_TAPER_SUMMARY =
   'Taper & Mock IFT Week — Cut volume in half on Mon–Tue, take Wed–Thu completely off (48-hour IFT taper), and run a full-sequence timed Mock IFT on Friday.';
+
+export function evaluateDomainProfile(
+  inputs: CandidateInputs,
+  assessment: AssessmentResult,
+): DomainProfile {
+  const { track, eventGaps } = assessment;
+
+  // 1. Pull-Ups domain (independent of run/swim)
+  let pullUpLevel: PullUpLevel;
+  if (inputs.pullups < 4) {
+    pullUpLevel = 'foundation_low';
+  } else if (inputs.pullups < track.pullupsMin) {
+    pullUpLevel = 'foundation';
+  } else if (inputs.pullups < 11) {
+    pullUpLevel = 'competitive';
+  } else {
+    pullUpLevel = 'advanced';
+  }
+
+  // 2. Push-Ups & Sit-Ups domain
+  const calisthenicsLevel: CalisthenicsLevel =
+    inputs.pushups < track.pushupsMin || inputs.situps < track.situpsMin
+      ? 'foundation'
+      : 'advanced';
+
+  // 3. Running domain (independent of calisthenics/swim)
+  const parsedRun = parseTimeToSeconds(inputs.runTime) ?? track.runMinSec;
+  const isOfficerDft = inputs.mode === 'DFT' && track.runDistanceMiles === 3.0;
+  const comparableRunSec = isOfficerDft ? Math.round(parsedRun * 2.1) : parsedRun;
+
+  let runLevel: RunningLevel;
+  if (comparableRunSec > track.runMinSec) {
+    runLevel = 'foundation';
+  } else if (comparableRunSec > track.runCompSec) {
+    runLevel = 'competitive';
+  } else {
+    runLevel = 'advanced';
+  }
+
+  // 4. Swimming domain (independent of calisthenics/run)
+  let swimLevel: SwimmingLevel;
+  if (!track.hasWaterEvents) {
+    swimLevel = 'none';
+  } else if (inputs.poolDays === 0) {
+    swimLevel = 'no_pool';
+  } else if (inputs.mode === 'DFT') {
+    swimLevel = 'foundation';
+  } else {
+    const parsedSwim = parseTimeToSeconds(inputs.swimTime);
+    const swimPassing =
+      parsedSwim !== null && track.swimMinSec !== null && parsedSwim <= track.swimMinSec;
+    const uwPassing = inputs.uwStatus === 'Pass';
+    swimLevel = swimPassing && uwPassing ? 'advanced' : 'foundation';
+  }
+
+  // 5. Single biggest failing or lowest-margin bottleneck event
+  const relevantGaps = eventGaps.filter((g) => {
+    if (!track.hasWaterEvents && g.isWaterEvent) return false;
+    if (inputs.mode === 'DFT' && g.isWaterEvent) return false;
+    return true;
+  });
+
+  const tieOrder: Record<BottleneckEventId, number> = {
+    pullups: 0,
+    run: 1,
+    swim: 2,
+    uw: 3,
+    pushups: 4,
+    situps: 5,
+  };
+
+  const failingOrUntested = relevantGaps
+    .filter((g) => g.status === 'BELOW_MIN' || g.status === 'NOT_TESTED')
+    .sort((a, b) => {
+      if (a.progressToCompPct !== b.progressToCompPct) {
+        return a.progressToCompPct - b.progressToCompPct;
+      }
+      return tieOrder[a.id] - tieOrder[b.id];
+    });
+
+  let bottleneck: BottleneckEventId;
+  if (failingOrUntested.length > 0) {
+    bottleneck = failingOrUntested[0].id;
+  } else {
+    const lowestMargin = [...relevantGaps].sort((a, b) => {
+      if (a.progressToCompPct !== b.progressToCompPct) {
+        return a.progressToCompPct - b.progressToCompPct;
+      }
+      return tieOrder[a.id] - tieOrder[b.id];
+    });
+    bottleneck = lowestMargin[0]?.id ?? 'pullups';
+  }
+
+  return {
+    pullUpLevel,
+    calisthenicsLevel,
+    runLevel,
+    swimLevel,
+    bottleneck,
+  };
+}
+
+function buildWeakPointFinisherBullet(
+  bottleneck: BottleneckEventId,
+  inputs: CandidateInputs,
+  domain: DomainProfile,
+  lowImpactProtected: boolean,
+  isPoolDay: boolean,
+): string {
+  switch (bottleneck) {
+    case 'pullups':
+      if (inputs.pullups < 4) {
+        return 'Weak-Point Finisher (10 min – Pull-Ups): Every 90s for 6 rounds — 2 slow 5-second dead-hang negatives + 15s chin-over-bar hold (or 6 slow inverted rows)';
+      }
+      return `Weak-Point Finisher (10 min – Pull-Ups): 10-min EMOM — ${clamp(Math.round(inputs.pullups * 0.35), 2, 4)} crisp dead-hang pull-ups at the top of every minute (strict chin-over-bar, full lockout; switch to 5s negatives if form slips)`;
+
+    case 'pushups': {
+      const reps = clamp(Math.round(inputs.pushups * 0.3), 10, 18);
+      return `Weak-Point Finisher (10 min – Push-Ups): 5 rounds (2-min clock) — ${reps} strict chest-to-90° push-ups + 20s rigid high-plank hold, rest remainder of each 2 minutes`;
+    }
+
+    case 'situps':
+      return 'Weak-Point Finisher (10 min – Sit-Ups): 5 rounds — 45s crisp IFT-standard sit-ups at steady test cadence + 30s hollow-body hold + 45s rest';
+
+    case 'run':
+      if (lowImpactProtected) {
+        return 'Weak-Point Finisher (10 min – Run Engine): 5 × (1 min brisk high-cadence bike or elliptical surge + 1 min easy spin) + 2 min calf and ankle mobility';
+      }
+      return 'Weak-Point Finisher (10 min – Run Speed): 6 × 100m crisp form strides (tall posture, fast cadence, walk-back recovery) + 2 min ankle/calf mobility';
+
+    case 'swim':
+    case 'uw':
+      if (domain.swimLevel === 'no_pool') {
+        return 'Weak-Point Finisher (10 min – Swim Prep): 4 rounds — 30s overhead streamline wall hold, 15 band/towel straight-arm pull-downs, and 25 flutter kicks';
+      }
+      if (isPoolDay) {
+        return 'Weak-Point Finisher (10 min – Swim & Water): 4 × 50m streamlined kick & glide drills (smooth 2-beat CSS kick) + 4 × 25m relaxed rhythmic exhales (lifeguard/buddy required)';
+      }
+      return 'Weak-Point Finisher (10 min – Swim Core & Mobility): 3 rounds — 30s tight streamline wall hold, 20 prone swimmer raises, and 25 four-count flutter kicks';
+  }
+}
 
 function buildTopPriority(
   inputs: CandidateInputs,
@@ -48,7 +207,7 @@ function buildTopPriority(
       (uwGap && (uwGap.status === 'BELOW_MIN' || uwGap.status === 'NOT_TESTED')))
   ) {
     const swimDist = track.swimDistanceMeters ?? 500;
-    const minSwim = track.swimMinSec ? formatSecondsToMMSS(track.swimMinSec) : '15:00';
+    const minSwim = track.swimMinSec ? formatSecondsToMMSS(track.swimMinSec) : '12:30';
     return {
       title: 'Dial In Your Swim & Water Confidence Twice a Week',
       message: `Get in the pool at least twice a week with a lifeguard or swim buddy until your ${swimDist}m swim is comfortably under ${minSwim} and your 2×25m underwaters feel calm and smooth. Focus on long glides, relaxed exhales, and never practice breath-holds alone.`,
@@ -68,7 +227,6 @@ function buildTopPriority(
   }
 
   // 4. Run > 45s over track minimum cutoff (or Officer 3-mi untested in DFT)
-  const effectiveRunDist = inputs.mode === 'DFT' ? 1.5 : track.runDistanceMiles;
   const parsedRun = parseTimeToSeconds(inputs.runTime) ?? track.runMinSec;
   const isOfficerDft = inputs.mode === 'DFT' && track.runDistanceMiles === 3.0;
   const comparableRunSec = isOfficerDft ? Math.round(parsedRun * 2.1) : parsedRun;
@@ -145,119 +303,563 @@ function bulletsToBlocks(
   bullets: string[],
   bodyweightBullets?: string[],
 ): WorkoutBlock[] {
+  const parse = (b: string) => {
+    const colonIdx = b.indexOf(':');
+    if (colonIdx > 0 && colonIdx < 36) {
+      return {
+        name: b.slice(0, colonIdx).trim(),
+        prescription: b.slice(colonIdx + 1).trim(),
+      };
+    }
+    return { name: b, prescription: '' };
+  };
+
   return [
     {
       title,
-      exercises: bullets.map((b) => {
-        const colonIdx = b.indexOf(':');
-        if (colonIdx > 0 && colonIdx < 32) {
-          return {
-            name: b.slice(0, colonIdx).trim(),
-            prescription: b.slice(colonIdx + 1).trim(),
-          };
-        }
-        return {
-          name: b,
-          prescription: '',
-        };
-      }),
-      bodyweightFallback: bodyweightBullets
-        ? bodyweightBullets.map((b) => {
-            const colonIdx = b.indexOf(':');
-            if (colonIdx > 0 && colonIdx < 32) {
-              return {
-                name: b.slice(0, colonIdx).trim(),
-                prescription: b.slice(colonIdx + 1).trim(),
-              };
-            }
-            return {
-              name: b,
-              prescription: '',
-            };
-          })
-        : undefined,
+      exercises: bullets.map(parse),
+      bodyweightFallback: bodyweightBullets ? bodyweightBullets.map(parse) : undefined,
     },
   ];
 }
 
-function buildTier1Week(
+function makeRestDay(
+  weekNumber: 1 | 2 | 3 | 4,
+  dayNumber: 1 | 2 | 3 | 4 | 5 | 6 | 7,
+  dayLabel: string,
+  customTitle?: string,
+  customBullets?: string[],
+): RawDayPlan {
+  const bullets = customBullets ?? [
+    'Off day — no hard workouts today.',
+    'Spend 10 minutes stretching tight areas (calves, hips, shoulders), hydrate steadily, and eat full whole-food meals.',
+    'Aim for 7–9 hours of sleep so your body absorbs your training and comes back stronger.',
+  ];
+  return {
+    id: `w${weekNumber}-d${dayNumber}`,
+    weekNumber,
+    dayNumber,
+    dayLabel,
+    title: customTitle ?? `${dayLabel} – Full Rest`,
+    category: 'REST',
+    isHardDay: false,
+    isRunImpactDay: false,
+    hasStrengthBlock: false,
+    hasSwimBlock: false,
+    isDryLandSwimSubstitute: false,
+    isGenuineZ1Recovery: true,
+    rpeTarget: EFFORT_OFF,
+    hrZoneTarget: EFFORT_OFF,
+    estDurationMin: 15,
+    runMiles: 0,
+    runZ2Miles: 0,
+    runZ4Miles: 0,
+    warmup: [],
+    blocks: bulletsToBlocks('Recovery', bullets),
+    coachBullets: bullets,
+    cooldown: [],
+    safetyReminders: [],
+  };
+}
+
+function buildModularWeek(
   weekNumber: 1 | 2 | 3,
   inputs: CandidateInputs,
   assessment: AssessmentResult,
+  domain: DomainProfile,
 ): WeekPlan {
-  const { track, biometrics, runSplits, heartRate } = assessment;
+  const { track, biometrics, runSplits, tier } = assessment;
   const hasWater = track.hasWaterEvents;
-  const noPool = hasWater && inputs.poolDays === 0;
+  const noPool = domain.swimLevel === 'no_pool';
   const lowImpactProtected =
-    inputs.age >= 35 || biometrics.impactCapActive || inputs.priorInjury12m;
+    inputs.age >= 35 ||
+    biometrics.impactCapActive ||
+    inputs.priorInjury12m ||
+    assessment.noConsecutiveRunDays;
+  const isWeightedReady =
+    domain.pullUpLevel === 'advanced' && inputs.equipment !== 'Bodyweight';
+  const activeDays = assessment.effectiveWeeklyDays;
 
-  const z2Zone = heartRate.zones[1];
-  const z4Zone = heartRate.zones[3];
-  const z1Zone = heartRate.zones[0];
-
-  // Personalized pacing strings
+  // --- Personalized Pace Strings ---
   const targetIftLapSec = track.runMinSec / (track.runDistanceMiles * 4.02336);
   const targetLapStr = formatSecondsToMMSS(targetIftLapSec);
-  const tempoPaceMin = formatSecondsToMMSS(runSplits.mileSec + 25);
-  const tempoPaceMax = formatSecondsToMMSS(runSplits.mileSec + 40);
+  const pace800Min = formatSecondsToMMSS(runSplits.interval800MinSec);
+  const pace800Max = formatSecondsToMMSS(runSplits.interval800MaxSec);
+  const tempoPaceMin = formatSecondsToMMSS(
+    runSplits.mileSec + (domain.runLevel === 'foundation' ? 25 : 20),
+  );
+  const tempoPaceMax = formatSecondsToMMSS(
+    runSplits.mileSec + (domain.runLevel === 'foundation' ? 40 : 35),
+  );
   const easyPaceMin = formatSecondsToMMSS(runSplits.z2EasyMinSecPerMi);
   const easyPaceMax = formatSecondsToMMSS(runSplits.z2EasyMaxSecPerMi);
 
-  // Personalized calisthenics reps (scaled cleanly Weeks 1 -> 3)
-  const lowPullups = inputs.pullups < 4;
-  const monPullReps = lowPullups
-    ? weekNumber === 3
-      ? '5×4 slow negatives (5s lower) or band-assisted strict pull-ups'
-      : '5×3 slow negatives (5s lower) or band-assisted strict pull-ups'
-    : `5×${clamp(Math.round(inputs.pullups * 0.45) + (weekNumber === 3 ? 1 : 0), 3, 5)} strict dead-hang reps (90s rest)`;
+  // --- Modular Pull-Up Prescriptions (independent of run/swim) ---
+  const strictSetReps = clamp(
+    Math.round(inputs.pullups * (domain.pullUpLevel === 'foundation' ? 0.45 : 0.5)) +
+      (weekNumber === 3 ? 1 : 0),
+    3,
+    9,
+  );
+  const weightedReps = weekNumber === 1 ? 4 : 5;
 
-  const basePushEmom = clamp(Math.round(inputs.pushups * 0.18), 4, 10);
-  const monPushEmom = basePushEmom + (weekNumber === 3 ? 1 : 0);
+  const pullSessionA =
+    domain.pullUpLevel === 'foundation_low'
+      ? weekNumber === 3
+        ? 'Pull-Ups: 5 × 4 slow negatives (5s lower) or band-assisted strict pull-ups (90s rest)'
+        : 'Pull-Ups: 5 × 3 slow negatives (5s lower) or band-assisted strict pull-ups (90s rest)'
+      : isWeightedReady
+        ? `Pull-Ups: 5 × ${weightedReps} weighted pull-ups (+10–25 lb belt or vest, 2 min rest)`
+        : domain.pullUpLevel === 'foundation'
+          ? `Pull-Ups: 5 × ${clamp(strictSetReps, 3, 5)} strict dead-hang reps (90s rest)`
+          : `Pull-Ups: 5 × ${strictSetReps} strict dead-hang reps + 2 slow 5-second negatives on the final set (2 min rest)`;
 
-  const monSitupReps = clamp(Math.round(inputs.situps * 0.5), 20, 30);
-  const monIntervalCount = weekNumber === 3 ? 7 : 6;
-  const monRunMiles = round1(monIntervalCount * 0.25);
+  const pullSessionABodyweight =
+    domain.pullUpLevel === 'foundation_low'
+      ? 'Pull-Ups (No Gym): 5 × 4 park/doorway-bar slow negatives (5s lower) or slow inverted rows'
+      : `Pull-Ups (No Gym): 5 × ${strictSetReps} strict dead-hang reps with a slow 3-second lower (90s rest)`;
 
-  const thuPushReps = clamp(Math.round(inputs.pushups * 0.32) + (weekNumber - 1), 10, 18);
-  const thuTempoMiles = lowImpactProtected
-    ? weekNumber === 3
-      ? 1.8
-      : 1.7
-    : weekNumber === 3
-      ? 2.2
-      : 2.0;
+  const pullSessionB =
+    domain.pullUpLevel === 'foundation_low'
+      ? 'Pull-Ups: 5 sets of 4 band-assisted strict pull-ups + 3 slow 5-second negatives (90s rest)'
+      : domain.pullUpLevel === 'foundation'
+        ? inputs.pullups >= 6
+          ? 'Pull-Up Pyramid: 2 full rounds of 1-2-3-4-3-2-1 strict dead-hang reps (45–60s rest between rungs, 2 min rest between rounds)'
+          : 'Pull-Up Pyramid: 2 full rounds of 1-2-3-2-1 strict dead-hang reps (45–60s rest between rungs, 2 min rest between rounds)'
+        : pullSessionA;
 
-  const wedEasyMiles = lowImpactProtected ? 0 : weekNumber === 1 ? 2.0 : 2.2;
-  const satEasyMiles = lowImpactProtected
-    ? weekNumber === 1
-      ? 1.7
-      : 1.8
-    : weekNumber === 1
-      ? 3.0
-      : weekNumber === 2
-        ? 3.1
-        : 3.3;
+  const pullSessionBBodyweight =
+    domain.pullUpLevel === 'foundation_low'
+      ? 'Pull-Ups (No Gym): 5 × 6 slow doorway/table inverted rows + 3 slow 5-second negatives'
+      : domain.pullUpLevel === 'foundation'
+        ? inputs.pullups >= 6
+          ? 'Pull-Up Pyramid (No Gym): 2 full rounds of 1-2-3-4-3-2-1 strict reps on park bar or 5 × 10 slow inverted rows'
+          : 'Pull-Up Pyramid (No Gym): 2 full rounds of 1-2-3-2-1 strict reps on park bar or 5 × 10 slow inverted rows'
+        : pullSessionABodyweight;
+
+  // --- Modular Push-Up & Sit-Up Prescriptions ---
+  const pushEmomReps =
+    domain.calisthenicsLevel === 'foundation'
+      ? clamp(Math.round(inputs.pushups * 0.18), 4, 10) + (weekNumber === 3 ? 1 : 0)
+      : clamp(Math.round(inputs.pushups * 0.17) + (weekNumber === 3 ? 1 : 0), 8, 15);
+  const pushStraightReps = clamp(
+    Math.round(inputs.pushups * 0.32) + (weekNumber - 1),
+    10,
+    22,
+  );
+  const situpSetReps = clamp(Math.round(inputs.situps * 0.5), 20, 32);
+  const situpPaceTarget = clamp(Math.round(track.situpsComp / 2), 30, 45);
+
+  const pushSessionA = `Push-Ups: 10-min EMOM — ${pushEmomReps} strict reps at the top of every minute`;
+  const pushSessionB =
+    domain.calisthenicsLevel === 'foundation'
+      ? `Push-Ups: 4 × ${pushStraightReps} strict reps (60s rest between sets)`
+      : `Push-Ups: 10-min EMOM — ${pushEmomReps} strict reps at the top of every minute`;
+
+  const situpSessionA =
+    domain.calisthenicsLevel === 'foundation'
+      ? `Sit-Ups: 3 × ${situpSetReps} strict reps (60s rest)`
+      : `Sit-Ups: 3 × 1-minute pace sets (target ~${situpPaceTarget} clean reps/min, 60s rest)`;
+  const situpSessionB =
+    domain.calisthenicsLevel === 'foundation'
+      ? 'Sit-Ups: 2 × 1-minute max strict reps (2 min rest between sets)'
+      : 'Sit-Ups: 2 × 2-minute max strict reps (3 min rest between sets)';
+
+  // --- Modular Lower-Body & Core Conditioning Blocks ---
+  const lowerCoreBlock = inputs.priorInjury12m
+    ? 'Lower-Body & Core Block (3 rounds, 60s rest): 10 slow single-leg split squats/leg, 1-min plank, 25 four-count flutter kicks, and 15 step-back burpees (or 20 min easy bike)'
+    : 'Lower-Body & Core Block (3 rounds, 60s rest): 20 air squats/lunges, 1-min plank, 25 four-count flutter kicks, and 15 burpees (or 20 min easy bike/jog)';
+
+  const thuCoreLegFinisher =
+    'Core & Leg Finisher (3 rounds, 60s rest): 1-min plank, 20 four-count flutter kicks, and 15 lunges per leg';
+
+  // --- Modular Running Prescriptions (independent of pull-ups/swim) ---
+  const speedIsFoundation = domain.runLevel === 'foundation';
+  const speed400Count = weekNumber === 3 ? 7 : 6;
+  const speed800Count = weekNumber === 1 ? 3 : 4;
+  const speedRunMiles = speedIsFoundation
+    ? round1(speed400Count * 0.25)
+    : round1(speed800Count * 0.5 + 0.5);
+
+  const speedRunBullet = speedIsFoundation
+    ? biometrics.impactCapActive
+      ? `Track Run-Walk Intervals: ${speed400Count} × 400m brisk run-walk near ${targetLapStr}/lap effort, 90s walk rest (smooth, low-impact stride)`
+      : `Track Intervals: ${speed400Count} × 400m at target IFT lap pace (~${targetLapStr}/lap), 90s easy walk/jog rest`
+    : `Track Intervals: ${speed800Count} × 800m at goal pace (${pace800Min}–${pace800Max} per 800m), 2 min easy walk/jog rest + 10-min easy cooldown jog`;
+
+  const tempoRunMiles = speedIsFoundation
+    ? lowImpactProtected
+      ? weekNumber === 3
+        ? 1.8
+        : 1.7
+      : weekNumber === 3
+        ? 2.2
+        : 2.0
+    : biometrics.impactCapActive
+      ? weekNumber === 1
+        ? 2.0
+        : weekNumber === 2
+          ? 2.1
+          : 2.2
+      : weekNumber === 1
+        ? 2.8
+        : weekNumber === 2
+          ? 2.9
+          : 3.0;
+
+  const tempoMin = weekNumber === 1 ? 20 : weekNumber === 2 ? 22 : 25;
+  const tempoRunBullet = speedIsFoundation
+    ? lowImpactProtected
+      ? `Tempo Run-Walk: ${tempoRunMiles} miles steady effort (${tempoPaceMin}–${tempoPaceMax}/mi during run segments; walk 60s every 5 min)`
+      : `Tempo Run: ${tempoRunMiles}-mile steady tempo run at ${tempoPaceMin}–${tempoPaceMax}/mi (tough but controlled)`
+    : lowImpactProtected
+      ? `Tempo Run-Walk: ${tempoRunMiles} miles steady effort (${tempoPaceMin}–${tempoPaceMax}/mi; brief 45s walk reset at halfway to protect joints)`
+      : `Tempo Run: 5-min easy warm-up → ${tempoMin}-min continuous tempo run at ${tempoPaceMin}–${tempoPaceMax}/mi (tough but controlled) → 5-min easy cool-down`;
+
+  // Saturday Long Easy Run vs Tier 3 / Advanced Ruck
+  const lowBmiRuckCap =
+    biometrics.categoryCode === 'UNDERWEIGHT' || biometrics.categoryCode === 'LOW_BMI';
+  const ruckLoadStr = lowBmiRuckCap ? '15–20 lb' : tier === 3 ? '25–35 lb' : '20–30 lb';
+  const doRuckThisWeek =
+    !assessment.ruckingGatedOff &&
+    tier === 3 &&
+    (weekNumber === 1 || weekNumber === 3);
+
+  const longRunMiles = doRuckThisWeek
+    ? 0
+    : speedIsFoundation
+      ? lowImpactProtected
+        ? weekNumber === 1
+          ? 1.7
+          : 1.8
+        : weekNumber === 1
+          ? 3.0
+          : weekNumber === 2
+            ? 3.1
+            : 3.3
+      : biometrics.impactCapActive
+        ? weekNumber === 1
+          ? 2.0
+          : weekNumber === 2
+            ? 2.1
+            : 2.2
+        : weekNumber === 1
+          ? 4.0
+          : weekNumber === 2
+            ? 4.2
+            : 4.4;
+
+  const ruckMins = weekNumber === 1 ? 45 : 60;
+  const longRunOrRuckBullets = doRuckThisWeek
+    ? [
+        `Brisk-Walk Ruck: ${ruckMins} min brisk walk with ${ruckLoadStr} pack (~15:00/mi pace) — keep weight high and tight to your back`,
+        'Strict Ruck Rule: NEVER run or jog with a ruck; use short, quick walking steps to protect knees and shins',
+        'Footwear & Recovery: Wear broken-in boots/socks, sip water every 15–20 min, and stretch calves afterward',
+      ]
+    : lowImpactProtected
+      ? [
+          `Easy Run-Walk (Joint-Safe Scale): ${weekNumber === 1 ? '20' : '25'} min run-walk (2–3 min easy jog / 1 min brisk walk) + 15–20 min easy bike or elliptical`,
+          'Pacing Rule: Keep effort easy enough to hold a conversation—never race your long endurance session',
+          'Recovery: 10 min calf, quad, hip flexor, and hamstring stretching right after',
+        ]
+      : [
+          `Long Easy Run: ${longRunMiles}-mile easy conversational run (~${easyPaceMin}–${easyPaceMax}/mi)`,
+          'Pacing Rule: Hold a smooth pace where you can speak in full sentences—save your speed for track and tempo days',
+          'Recovery: 10 min easy walking cool-down and lower-body stretching',
+        ];
+
+  // --- Modular Swimming Prescriptions (independent of calisthenics/run) ---
+  const swim1FoundationReps = weekNumber === 1 ? 8 : weekNumber === 2 ? 9 : 10;
+  const swim1FoundationTotal = 100 + swim1FoundationReps * 50 + 50; // 550m / 600m / 650m
+  const swim2FoundationReps = weekNumber === 1 ? 12 : weekNumber === 2 ? 14 : 16;
+  const swim2FoundationTotal = 100 + swim2FoundationReps * 25 + 100; // 500m / 550m / 600m
+  const finMeters = weekNumber === 1 ? '1,000m' : weekNumber === 2 ? '1,250m' : '1,500m';
+  const advMaintMeters = track.swimDistanceMeters === 1500 ? '800m' : '500m';
+
+  const swimDay1Bullets: string[] =
+    domain.swimLevel === 'foundation'
+      ? [
+          'Warm-Up: 100m easy freestyle or Combat Side Stroke (CSS) with relaxed breathing',
+          `Main Swim (${swim1FoundationReps * 50}m): ${swim1FoundationReps} × 50m steady freestyle or CSS — take 45–60s rest between reps so form stays smooth`,
+          `Water Confidence & Cool-Down (${swim1FoundationTotal}m total): 10 min rhythmic breathing bobs, streamlined push-offs, and easy treading + 50m easy cool-down`,
+        ]
+      : domain.swimLevel === 'advanced'
+        ? [
+            'Warm-Up: 150m easy freestyle or CSS swim',
+            `Maintenance & Underwater Sharpness: ${advMaintMeters} smooth CSS/freestyle at steady pace + supervised 2 × 25m underwaters on 3-min cycles (lifeguard/buddy required)`,
+            'Cool-Down: 100m easy swim + 5 min shoulder/lat mobility',
+          ]
+        : domain.swimLevel === 'no_pool'
+          ? [
+              `Easy Cardio (0 Pool Days): ${30 + (weekNumber - 1) * 5} min easy stationary bike or elliptical (can hold a conversation)`,
+              'Swim-Prep Mobility: 10 min shoulder wall slides, overhead streamline holds, and ankle stretches',
+              'Action Step: Call a local YMCA, city lap pool, or rec center this week to lock in 2 pool sessions/week',
+            ]
+          : [
+              `Easy Cardio: ${30 + (weekNumber - 1) * 5} min easy stationary bike, elliptical, or brisk incline walk (can hold a conversation)`,
+              lowerCoreBlock,
+              'Mobility: 10 min hip flexor stretches, ankle circles, and thoracic spine rotations',
+            ];
+
+  const swimDay2Bullets: string[] =
+    domain.swimLevel === 'foundation'
+      ? [
+          'Warm-Up: 100m easy freestyle or CSS (stop at each wall if needed)',
+          `Main Set (${swim2FoundationReps * 25}m): ${swim2FoundationReps} × 25m crisp technique/speed lengths (30–45s rest — count strokes and hold long streamlines)`,
+          `Cool-Down (${swim2FoundationTotal}m total): 100m super-easy swim + 5 min shoulder stretching`,
+        ]
+      : domain.swimLevel === 'advanced'
+        ? [
+            'Warm-Up: 100m easy freestyle or CSS without fins',
+            `Pipeline Fin Swim: ${finMeters} continuous fin swim (CSS or freestyle) at steady, relaxed breathing pace`,
+            'Cool-Down: 100m easy no-fin swim + 5 min ankle and calf stretching',
+          ]
+        : domain.swimLevel === 'no_pool'
+          ? [
+              'Dry-Land Swim Prep: 15 min shoulder circles, streamline wall holds, and ankle mobility',
+              'Steady Cardio (0 Pool Days): 30 min steady bike, rower, or brisk incline walk',
+            ]
+          : [];
+
+  // Weak-Point Finisher bullets (pool-day vs dry-land variants)
+  const dryWeakFinisher = buildWeakPointFinisherBullet(
+    domain.bottleneck,
+    inputs,
+    domain,
+    lowImpactProtected,
+    false,
+  );
+  const poolWeakFinisher = buildWeakPointFinisherBullet(
+    domain.bottleneck,
+    inputs,
+    domain,
+    lowImpactProtected,
+    true,
+  );
+  const bottleneckIsWater = domain.bottleneck === 'swim' || domain.bottleneck === 'uw';
 
   const days: RawDayPlan[] = [];
 
-  // MONDAY – Upper Body & Track Intervals
-  const monRunBullet = biometrics.impactCapActive
-    ? `Run-Walk Intervals: ${monIntervalCount} × 400m brisk run-walk near ${targetLapStr}/lap effort, 90s walk rest (smooth, low-impact stride)`
-    : `Run: ${monIntervalCount} × 400m at target IFT lap pace (~${targetLapStr}/lap), 90s easy walk/jog rest`;
+  // ===========================================================================
+  // SCHEDULE BRANCH A: 3 TRAINING DAYS/WEEK (Mon, Wed, Fri Combo Sessions)
+  // ===========================================================================
+  if (activeDays === 3) {
+    // MONDAY — Combo 1: Calisthenics A + Speed Intervals (+ Weak-Point Finisher)
+    const monBullets = [
+      pullSessionA,
+      pushSessionA,
+      situpSessionA,
+      speedRunBullet,
+      dryWeakFinisher,
+    ];
+    const monBodyweight = [
+      pullSessionABodyweight,
+      pushSessionA,
+      situpSessionA,
+      speedRunBullet,
+      dryWeakFinisher,
+    ];
 
+    days.push({
+      id: `w${weekNumber}-d1`,
+      weekNumber,
+      dayNumber: 1,
+      dayLabel: 'Monday',
+      title: 'Monday – Calisthenics & Track Speed Combo',
+      category: 'STRENGTH_RUN',
+      isHardDay: true,
+      isRunImpactDay: true,
+      hasStrengthBlock: true,
+      hasSwimBlock: false,
+      isDryLandSwimSubstitute: false,
+      isGenuineZ1Recovery: false,
+      rpeTarget: EFFORT_HARD,
+      hrZoneTarget: EFFORT_HARD,
+      estDurationMin: 60,
+      runMiles: speedRunMiles,
+      runZ2Miles: speedIsFoundation ? 0 : 0.5,
+      runZ4Miles: speedIsFoundation ? speedRunMiles : round1(speedRunMiles - 0.5),
+      warmup: ['5–10 min dynamic warm-up (arm circles, leg swings, easy jog)'],
+      blocks: bulletsToBlocks('Workout', monBullets, monBodyweight),
+      coachBullets: monBullets,
+      bodyweightBullets: monBodyweight,
+      cooldown: ['5 min easy walk + calf, hamstring, and shoulder stretches'],
+      safetyReminders: inputs.priorInjury12m
+        ? ['Stop running immediately if sharp pain hits 3/10 or you start to limp.']
+        : [],
+    });
+
+    // TUESDAY — Rest & Recovery
+    days.push(makeRestDay(weekNumber, 2, 'Tuesday', 'Tuesday – Rest & Recovery'));
+
+    // WEDNESDAY — Combo 2: Calisthenics B + Swim Day 1 (or Leg/Core + Cardio for SERE/EOD)
+    const wedBullets = hasWater
+      ? [
+          pullSessionB,
+          pushSessionB,
+          ...swimDay1Bullets,
+          bottleneckIsWater ? poolWeakFinisher : thuCoreLegFinisher,
+        ]
+      : [
+          pullSessionB,
+          pushSessionB,
+          lowerCoreBlock,
+          `Steady Cardio: ${25 + (weekNumber - 1) * 3} min steady stationary bike, elliptical, or brisk incline walk`,
+          dryWeakFinisher,
+        ];
+    const wedBodyweight = hasWater
+      ? [
+          pullSessionBBodyweight,
+          pushSessionB,
+          ...swimDay1Bullets,
+          bottleneckIsWater ? poolWeakFinisher : thuCoreLegFinisher,
+        ]
+      : [
+          pullSessionBBodyweight,
+          pushSessionB,
+          lowerCoreBlock,
+          'Steady Cardio: 25 min brisk incline walk or easy bike',
+          dryWeakFinisher,
+        ];
+
+    days.push({
+      id: `w${weekNumber}-d3`,
+      weekNumber,
+      dayNumber: 3,
+      dayLabel: 'Wednesday',
+      title: hasWater
+        ? noPool
+          ? 'Wednesday – Calisthenics, Core & Swim Mobility (No Pool)'
+          : 'Wednesday – Calisthenics & Swim Combo'
+        : 'Wednesday – Calisthenics, Legs & Conditioning',
+      category: hasWater ? (noPool ? 'DRY_LAND_SWIM' : 'SWIM_TECH') : 'STRENGTH',
+      isHardDay: false,
+      isRunImpactDay: false,
+      hasStrengthBlock: true,
+      hasSwimBlock: hasWater && !noPool,
+      isDryLandSwimSubstitute: noPool,
+      isGenuineZ1Recovery: false,
+      rpeTarget: EFFORT_STEADY,
+      hrZoneTarget: EFFORT_STEADY,
+      estDurationMin: 60,
+      runMiles: 0,
+      runZ2Miles: 0,
+      runZ4Miles: 0,
+      warmup: ['5–10 min shoulder prep and dynamic mobility'],
+      blocks: bulletsToBlocks('Workout', wedBullets, wedBodyweight),
+      coachBullets: wedBullets,
+      bodyweightBullets: wedBodyweight,
+      cooldown: ['5 min stretching and hydration'],
+      safetyReminders: hasWater
+        ? ['Always swim with a lifeguard or buddy watching. Never hyperventilate.']
+        : [],
+    });
+
+    // THURSDAY — Rest & Recovery
+    days.push(makeRestDay(weekNumber, 4, 'Thursday', 'Thursday – Rest & Recovery'));
+
+    // FRIDAY — Combo 3: Pull-Ups + Endurance Run/Ruck + Swim Day 2 (or Core/Grip for SERE/EOD)
+    const friBullets = hasWater
+      ? [
+          pullSessionA,
+          situpSessionB,
+          longRunOrRuckBullets[0],
+          ...swimDay2Bullets,
+          bottleneckIsWater ? poolWeakFinisher : dryWeakFinisher,
+        ]
+      : [
+          pullSessionA,
+          situpSessionB,
+          longRunOrRuckBullets[0],
+          thuCoreLegFinisher,
+          dryWeakFinisher,
+        ];
+    const friBodyweight = hasWater
+      ? [
+          pullSessionABodyweight,
+          situpSessionB,
+          longRunOrRuckBullets[0],
+          ...swimDay2Bullets,
+          bottleneckIsWater ? poolWeakFinisher : dryWeakFinisher,
+        ]
+      : [
+          pullSessionABodyweight,
+          situpSessionB,
+          longRunOrRuckBullets[0],
+          thuCoreLegFinisher,
+          dryWeakFinisher,
+        ];
+
+    days.push({
+      id: `w${weekNumber}-d5`,
+      weekNumber,
+      dayNumber: 5,
+      dayLabel: 'Friday',
+      title: hasWater
+        ? noPool
+          ? 'Friday – Strength, Endurance & Swim Prep Combo'
+          : doRuckThisWeek
+            ? 'Friday – Strength, Ruck & Swim Combo'
+            : 'Friday – Strength, Endurance Run & Swim Combo'
+        : doRuckThisWeek
+          ? 'Friday – Strength, Core & Ruck Combo'
+          : 'Friday – Strength, Core & Endurance Run',
+      category: doRuckThisWeek ? 'RUCK_DURABILITY' : 'STRENGTH_RUN',
+      isHardDay: true,
+      isRunImpactDay: true,
+      hasStrengthBlock: true,
+      hasSwimBlock: hasWater && !noPool,
+      isDryLandSwimSubstitute: noPool,
+      isGenuineZ1Recovery: false,
+      rpeTarget: EFFORT_STEADY,
+      hrZoneTarget: EFFORT_STEADY,
+      estDurationMin: 60,
+      runMiles: longRunMiles,
+      runZ2Miles: longRunMiles,
+      runZ4Miles: 0,
+      warmup: ['5–10 min dynamic warm-up'],
+      blocks: bulletsToBlocks('Workout', friBullets, friBodyweight),
+      coachBullets: friBullets,
+      bodyweightBullets: friBodyweight,
+      cooldown: ['10 min walk + full-body stretching'],
+      safetyReminders: [
+        ...(doRuckThisWeek
+          ? ['Do NOT run with a rucksack. Stop if sharp shin, foot, or knee pain appears.']
+          : []),
+        ...(hasWater
+          ? ['Always swim with a lifeguard or buddy watching. Never practice breath-holds alone.']
+          : []),
+      ],
+    });
+
+    // SATURDAY & SUNDAY — Rest & Recovery
+    days.push(makeRestDay(weekNumber, 6, 'Saturday', 'Saturday – Rest & Recovery'));
+    days.push(makeRestDay(weekNumber, 7, 'Sunday', 'Sunday – Full Rest'));
+
+    return finalizeWeekMetrics(weekNumber, days, inputs, assessment);
+  }
+
+  // ===========================================================================
+  // SCHEDULE BRANCH B: 4, 5, OR 6 TRAINING DAYS/WEEK
+  // - 4 days: Mon, Tue, Thu, Sat active (Wed, Fri, Sun Rest)
+  // - 5 days: Mon, Tue, Thu, Fri, Sat active (Wed, Sun Rest)
+  // - 6 days: Mon, Tue, Wed, Thu, Fri, Sat active (Sun Rest)
+  // ===========================================================================
+
+  // MONDAY (Active in 4, 5, 6-day plans) — Upper Body Strength & Track Speed
   const monBullets = [
-    `Pull-Ups: ${monPullReps}`,
-    `Push-Ups: 10-min EMOM — ${monPushEmom} strict reps at the top of every minute`,
-    `Sit-Ups: 3 × ${monSitupReps} strict reps (60s rest)`,
-    monRunBullet,
+    pullSessionA,
+    pushSessionA,
+    situpSessionA,
+    speedRunBullet,
+    ...(bottleneckIsWater ? [lowerCoreBlock] : [dryWeakFinisher]),
   ];
   const monBodyweight = [
-    lowPullups
-      ? 'Pull-Ups (No Gym): 5×4 door/park-bar slow negatives (5s lower) or towel/table inverted rows'
-      : `Pull-Ups (No Gym): 5×${clamp(Math.round(inputs.pullups * 0.45), 3, 5)} strict reps on park bar or 5×10 slow inverted rows`,
-    `Push-Ups: 10-min EMOM — ${monPushEmom} strict reps every minute`,
-    `Sit-Ups: 3 × ${monSitupReps} strict reps (60s rest)`,
-    monRunBullet,
+    pullSessionABodyweight,
+    pushSessionA,
+    situpSessionA,
+    speedRunBullet,
+    ...(bottleneckIsWater ? [lowerCoreBlock] : [dryWeakFinisher]),
   ];
 
   days.push({
@@ -265,7 +867,7 @@ function buildTier1Week(
     weekNumber,
     dayNumber: 1,
     dayLabel: 'Monday',
-    title: 'Monday – Upper Body & Track Intervals',
+    title: 'Monday – Upper Body & Track Speed',
     category: 'STRENGTH_RUN',
     isHardDay: true,
     isRunImpactDay: true,
@@ -273,12 +875,12 @@ function buildTier1Week(
     hasSwimBlock: false,
     isDryLandSwimSubstitute: false,
     isGenuineZ1Recovery: false,
-    rpeTarget: 'Moderate-Hard',
-    hrZoneTarget: `Z4 ${z4Zone.minBpm}–${z4Zone.maxBpm} bpm`,
-    estDurationMin: 50,
-    runMiles: monRunMiles,
-    runZ2Miles: 0,
-    runZ4Miles: monRunMiles,
+    rpeTarget: EFFORT_HARD,
+    hrZoneTarget: EFFORT_HARD,
+    estDurationMin: 55,
+    runMiles: speedRunMiles,
+    runZ2Miles: speedIsFoundation ? 0 : 0.5,
+    runZ4Miles: speedIsFoundation ? speedRunMiles : round1(speedRunMiles - 0.5),
     warmup: ['5–10 min dynamic warm-up (arm circles, leg swings, easy jog)'],
     blocks: bulletsToBlocks('Workout', monBullets, monBodyweight),
     coachBullets: monBullets,
@@ -289,166 +891,122 @@ function buildTier1Week(
       : [],
   });
 
-  // TUESDAY – Swim & Water Confidence (hidden for SERE/EOD; swapped to Easy Bike/Mobility if 0 pool days)
-  if (!hasWater) {
-    const tueNonWaterBullets = [
-      `Easy Cardio: ${25 + (weekNumber - 1) * 5} min easy stationary bike, elliptical, or brisk incline walk (conversational effort)`,
-      'Mobility: 10 min hip flexor stretches, ankle circles, and thoracic spine rotations',
-      'Core Finisher: 2 rounds of 45s plank + 20 slow dead bugs',
-    ];
-    days.push({
-      id: `w${weekNumber}-d2`,
-      weekNumber,
-      dayNumber: 2,
-      dayLabel: 'Tuesday',
-      title: 'Tuesday – Easy Bike & Mobility',
-      category: 'Z1_RECOVERY',
-      isHardDay: false,
-      isRunImpactDay: false,
-      hasStrengthBlock: false,
-      hasSwimBlock: false,
-      isDryLandSwimSubstitute: false,
-      isGenuineZ1Recovery: true,
-      rpeTarget: 'Easy',
-      hrZoneTarget: `Z1–Z2 ${z1Zone.minBpm}–${z2Zone.maxBpm} bpm`,
-      estDurationMin: 40,
-      runMiles: 0,
-      runZ2Miles: 0,
-      runZ4Miles: 0,
-      warmup: ['5 min easy spin or light dynamic stretching'],
-      blocks: bulletsToBlocks('Workout', tueNonWaterBullets),
-      coachBullets: tueNonWaterBullets,
-      cooldown: ['5 min gentle stretching'],
-      safetyReminders: [],
-    });
-  } else if (noPool) {
-    const tueNoPoolBullets = [
-      `Easy Bike / Mobility (0 Pool Days): ${25 + (weekNumber - 1) * 5} min easy stationary bike or elliptical at conversational pace`,
-      'Swim-Prep Mobility: 10 min shoulder wall slides, overhead lat stretches, and ankle pointing stretches',
-      'Action Step: Call a local YMCA, city lap pool, or rec center this week to lock in 2 pool sessions/week',
-    ];
-    days.push({
-      id: `w${weekNumber}-d2`,
-      weekNumber,
-      dayNumber: 2,
-      dayLabel: 'Tuesday',
-      title: 'Tuesday – Easy Bike & Mobility (No Pool Access)',
-      category: 'DRY_LAND_SWIM',
-      isHardDay: false,
-      isRunImpactDay: false,
-      hasStrengthBlock: false,
-      hasSwimBlock: false,
-      isDryLandSwimSubstitute: true,
-      isGenuineZ1Recovery: false,
-      rpeTarget: 'Easy',
-      hrZoneTarget: `Z2 ${z2Zone.minBpm}–${z2Zone.maxBpm} bpm`,
-      estDurationMin: 40,
-      runMiles: 0,
-      runZ2Miles: 0,
-      runZ4Miles: 0,
-      warmup: ['5 min arm swings and easy spin'],
-      blocks: bulletsToBlocks('Workout', tueNoPoolBullets),
-      coachBullets: tueNoPoolBullets,
-      cooldown: ['5 min shoulder and calf stretch'],
-      safetyReminders: ['Never practice breath-holds on dry land or alone in water.'],
-    });
-  } else {
-    const tueSwimReps = weekNumber === 1 ? 6 : weekNumber === 2 ? 7 : 8;
-    const tueSwimBullets = [
-      `Main Swim: ${tueSwimReps} × 50m easy freestyle or Combat Side Stroke (CSS) — take 45–60s rest between laps so form stays smooth`,
-      'Water Confidence: 10 min relaxed rhythmic breathing (bobs), streamlined push-offs/glides, and easy treading',
-      'Focus Cue: Exhale steadily underwater and stay relaxed—never rush your stroke or hold your breath until you panic',
-    ];
-    days.push({
-      id: `w${weekNumber}-d2`,
-      weekNumber,
-      dayNumber: 2,
-      dayLabel: 'Tuesday',
-      title: 'Tuesday – Swim & Water Confidence',
-      category: 'SWIM_TECH',
-      isHardDay: false,
-      isRunImpactDay: false,
-      hasStrengthBlock: false,
-      hasSwimBlock: true,
-      isDryLandSwimSubstitute: false,
-      isGenuineZ1Recovery: false,
-      rpeTarget: 'Easy-Moderate',
-      hrZoneTarget: `Z2 ${z2Zone.minBpm}–${z2Zone.maxBpm} bpm`,
-      estDurationMin: 40,
-      runMiles: 0,
-      runZ2Miles: 0,
-      runZ4Miles: 0,
-      warmup: ['5 min shoulder circles + 100m super-easy warm-up swim'],
-      blocks: bulletsToBlocks('Workout', tueSwimBullets),
-      coachBullets: tueSwimBullets,
-      cooldown: ['50m easy backstroke/freestyle cool-down'],
-      safetyReminders: ['Always swim with a lifeguard or buddy watching. Never hyperventilate.'],
-    });
-  }
-
-  // WEDNESDAY – Easy Recovery Run & Core (swapped to Bike/Elliptical if BMI >27.5 adiposity, Age 35+, or Prior Injury)
-  const wedCardioBullet = lowImpactProtected
-    ? `Low-Impact Cardio: ${25 + (weekNumber - 1) * 3} min easy stationary bike or elliptical at a conversational pace (protects shins, knees, and tendons)`
-    : `Easy Run: ${weekNumber === 1 ? '20–25' : '25–30'} min easy conversational run (~${easyPaceMin}–${easyPaceMax}/mi — slow enough to talk in full sentences)`;
-  const wedBullets = [
-    wedCardioBullet,
-    'Core Circuit (3 rounds, 60s rest): 1-minute plank, 20 four-count flutter kicks, and 15 V-ups',
-    'Cool-Down: 5–10 min calf, hip flexor, and hamstring stretching',
-  ];
+  // TUESDAY (Active in 4, 5, 6-day plans) — Swim Day 1 & Core (or Cardio + Lower-Body/Core for SERE/EOD)
+  const tueBullets = hasWater
+    ? [
+        ...swimDay1Bullets,
+        bottleneckIsWater ? poolWeakFinisher : lowerCoreBlock,
+      ]
+    : [
+        ...swimDay1Bullets,
+        ...(activeDays === 4 ? [dryWeakFinisher] : []),
+      ];
 
   days.push({
-    id: `w${weekNumber}-d3`,
+    id: `w${weekNumber}-d2`,
     weekNumber,
-    dayNumber: 3,
-    dayLabel: 'Wednesday',
-    title: lowImpactProtected
-      ? 'Wednesday – Easy Bike/Elliptical & Core'
-      : 'Wednesday – Easy Recovery Run & Core',
-    category: lowImpactProtected ? 'Z1_RECOVERY' : 'RUN_Z2',
+    dayNumber: 2,
+    dayLabel: 'Tuesday',
+    title: !hasWater
+      ? 'Tuesday – Easy Cardio, Legs & Core'
+      : noPool
+        ? 'Tuesday – Easy Bike, Core & Swim Prep (No Pool)'
+        : domain.swimLevel === 'advanced'
+          ? 'Tuesday – Maintenance Swim, Underwaters & Core'
+          : 'Tuesday – Swim & Water Confidence',
+    category: !hasWater ? 'Z1_RECOVERY' : noPool ? 'DRY_LAND_SWIM' : 'SWIM_TECH',
     isHardDay: false,
-    isRunImpactDay: !lowImpactProtected,
+    isRunImpactDay: false,
     hasStrengthBlock: false,
-    hasSwimBlock: false,
-    isDryLandSwimSubstitute: false,
-    isGenuineZ1Recovery: lowImpactProtected,
-    rpeTarget: 'Easy',
-    hrZoneTarget: `Z2 ${z2Zone.minBpm}–${z2Zone.maxBpm} bpm`,
-    estDurationMin: 40,
-    runMiles: wedEasyMiles,
-    runZ2Miles: wedEasyMiles,
+    hasSwimBlock: hasWater && !noPool,
+    isDryLandSwimSubstitute: noPool,
+    isGenuineZ1Recovery: !hasWater,
+    rpeTarget: !hasWater || noPool ? EFFORT_EASY : EFFORT_STEADY,
+    hrZoneTarget: !hasWater || noPool ? EFFORT_EASY : EFFORT_STEADY,
+    estDurationMin: 50,
+    runMiles: 0,
+    runZ2Miles: 0,
     runZ4Miles: 0,
-    warmup: ['5 min brisk walk and leg swings'],
-    blocks: bulletsToBlocks('Workout', wedBullets),
-    coachBullets: wedBullets,
-    cooldown: ['5 min easy walk + static stretch'],
-    safetyReminders: [],
+    warmup: ['5 min dynamic shoulder/hip prep'],
+    blocks: bulletsToBlocks('Workout', tueBullets),
+    coachBullets: tueBullets,
+    cooldown: ['5 min stretching and hydration'],
+    safetyReminders: hasWater
+      ? ['Always swim with a lifeguard or buddy watching. Never hyperventilate.']
+      : [],
   });
 
-  // THURSDAY – Calisthenics & Tempo Run
-  const thuPullBullet = lowPullups
-    ? 'Pull-Ups: 4 sets of 4 band-assisted strict pull-ups + 3 slow 5-second negatives (90s rest)'
-    : weekNumber === 3 && inputs.pullups >= 6
-      ? 'Pull-Up Pyramid: 1-2-3-4-3-2-1 strict dead-hang reps (45–60s rest between rungs)'
-      : 'Pull-Up Pyramid: 1-2-3-2-1 strict dead-hang reps (45–60s rest between rungs)';
+  // WEDNESDAY — Active in 6-day plan ONLY; Rest & Recovery in 4-day and 5-day plans
+  if (activeDays === 6) {
+    const wedFlushBullet = lowImpactProtected
+      ? `Easy Low-Impact Flush: ${20 + (weekNumber - 1) * 3} min easy stationary bike or elliptical (can hold a conversation — protects joints)`
+      : 'Easy Aerobic Flush: 20 min easy bike, elliptical, or relaxed conversational walk/jog to keep legs loose for Thursday';
 
-  const thuRunBullet = lowImpactProtected
-    ? `Tempo Run-Walk: ${thuTempoMiles} miles steady effort (${tempoPaceMin}–${tempoPaceMax}/mi during run segments; walk 60s every 5 min to keep impact smooth)`
-    : `Tempo Run: ${thuTempoMiles}-mile steady tempo run at ${tempoPaceMin}–${tempoPaceMax}/mi (comfortably hard, controlled breathing)`;
+    const wedBullets = [
+      pullSessionA,
+      lowerCoreBlock,
+      wedFlushBullet,
+    ];
+    const wedBodyweight = [
+      pullSessionABodyweight,
+      lowerCoreBlock,
+      'Easy Aerobic Flush: 20 min brisk walk or easy bike + hip mobility',
+    ];
 
+    days.push({
+      id: `w${weekNumber}-d3`,
+      weekNumber,
+      dayNumber: 3,
+      dayLabel: 'Wednesday',
+      title: 'Wednesday – Pull Strength, Legs & Core',
+      category: 'STRENGTH',
+      isHardDay: false,
+      isRunImpactDay: false,
+      hasStrengthBlock: true,
+      hasSwimBlock: false,
+      isDryLandSwimSubstitute: false,
+      isGenuineZ1Recovery: false,
+      rpeTarget: EFFORT_STEADY,
+      hrZoneTarget: EFFORT_STEADY,
+      estDurationMin: 50,
+      runMiles: 0,
+      runZ2Miles: 0,
+      runZ4Miles: 0,
+      warmup: ['5 min dynamic shoulder and core activation'],
+      blocks: bulletsToBlocks('Workout', wedBullets, wedBodyweight),
+      coachBullets: wedBullets,
+      bodyweightBullets: wedBodyweight,
+      cooldown: ['5–10 min calf, hip flexor, and lat stretching'],
+      safetyReminders: [],
+    });
+  } else {
+    days.push(makeRestDay(weekNumber, 3, 'Wednesday', 'Wednesday – Rest & Recovery'));
+  }
+
+  // THURSDAY (Active in 4, 5, 6-day plans) — Calisthenics B, Tempo Run & Core Finisher
   const thuBullets = [
-    thuPullBullet,
-    `Push-Ups: 4 × ${thuPushReps} strict reps (60s rest between sets)`,
-    'Sit-Ups: 2 × 1-minute max strict reps (2 min rest between sets)',
-    thuRunBullet,
+    pullSessionB,
+    pushSessionB,
+    situpSessionB,
+    tempoRunBullet,
+    bottleneckIsWater ? thuCoreLegFinisher : dryWeakFinisher,
   ];
   const thuBodyweight = [
-    lowPullups
-      ? 'Pull-Ups (No Gym): 4×6 slow doorway/table inverted rows + 3 slow 5-second negatives'
-      : 'Pull-Up Pyramid (No Gym): 1-2-3-2-1 strict reps on park bar or 4×10 slow inverted rows',
-    `Push-Ups: 4 × ${thuPushReps} strict reps (60s rest)`,
-    'Sit-Ups: 2 × 1-minute max strict reps (2 min rest)',
-    thuRunBullet,
+    pullSessionBBodyweight,
+    pushSessionB,
+    situpSessionB,
+    tempoRunBullet,
+    bottleneckIsWater ? thuCoreLegFinisher : dryWeakFinisher,
   ];
+
+  // Ensure Foundation Pull-Up Thursday ALWAYS includes the 3-round Core & Leg Finisher
+  if (
+    (domain.pullUpLevel === 'foundation' || domain.pullUpLevel === 'foundation_low') &&
+    !thuBullets.includes(thuCoreLegFinisher)
+  ) {
+    thuBullets.splice(4, 0, thuCoreLegFinisher);
+    thuBodyweight.splice(4, 0, thuCoreLegFinisher);
+  }
 
   days.push({
     id: `w${weekNumber}-d4`,
@@ -463,12 +1021,12 @@ function buildTier1Week(
     hasSwimBlock: false,
     isDryLandSwimSubstitute: false,
     isGenuineZ1Recovery: false,
-    rpeTarget: 'Moderate-Hard',
-    hrZoneTarget: `Z3–Z4 ${z4Zone.minBpm}–${z4Zone.maxBpm} bpm`,
-    estDurationMin: 50,
-    runMiles: thuTempoMiles,
-    runZ2Miles: round1(thuTempoMiles * 0.5),
-    runZ4Miles: round1(thuTempoMiles * 0.5),
+    rpeTarget: EFFORT_STEADY,
+    hrZoneTarget: EFFORT_STEADY,
+    estDurationMin: 55,
+    runMiles: tempoRunMiles,
+    runZ2Miles: round1(tempoRunMiles * 0.5),
+    runZ4Miles: round1(tempoRunMiles * 0.5),
     warmup: ['5–10 min dynamic warm-up + arm/shoulder prep'],
     blocks: bulletsToBlocks('Workout', thuBullets, thuBodyweight),
     coachBullets: thuBullets,
@@ -479,492 +1037,133 @@ function buildTier1Week(
       : [],
   });
 
-  // FRIDAY – Swim Technique & Distance (or Core/Mobility for SERE/EOD; Dry-Land for 0 Pool Days)
-  if (!hasWater) {
-    const friNonWaterBullets = [
-      'Core Endurance: 3 rounds of 1-min side planks (30s/side), 20 bird-dogs, and 20 glute bridges',
-      'Mobility & Recovery: 15 min full-body stretching (hips, hamstrings, calves, shoulders)',
-      'Optional Easy Flush: 20 min brisk walk or easy spin to keep legs fresh for Saturday',
-    ];
-    days.push({
-      id: `w${weekNumber}-d5`,
-      weekNumber,
-      dayNumber: 5,
-      dayLabel: 'Friday',
-      title: 'Friday – Core & Mobility',
-      category: 'Z1_RECOVERY',
-      isHardDay: false,
-      isRunImpactDay: false,
-      hasStrengthBlock: false,
-      hasSwimBlock: false,
-      isDryLandSwimSubstitute: false,
-      isGenuineZ1Recovery: true,
-      rpeTarget: 'Easy',
-      hrZoneTarget: `Z1 ${z1Zone.minBpm}–${z1Zone.maxBpm} bpm`,
-      estDurationMin: 35,
-      runMiles: 0,
-      runZ2Miles: 0,
-      runZ4Miles: 0,
-      warmup: ['5 min light movement'],
-      blocks: bulletsToBlocks('Workout', friNonWaterBullets),
-      coachBullets: friNonWaterBullets,
-      cooldown: ['Deep nasal breathing and calf/hamstring stretch'],
-      safetyReminders: [],
-    });
-  } else if (noPool) {
-    const friNoPoolBullets = [
-      'Dry-Land Swim Prep: 15 min shoulder circles, streamline wall holds, and ankle mobility',
-      'Easy Cardio: 25 min easy bike, rower, or brisk walk at conversational effort',
-      'Core: 2 rounds of 45s hollow-body hold + 20 slow flutter kicks',
-    ];
-    days.push({
-      id: `w${weekNumber}-d5`,
-      weekNumber,
-      dayNumber: 5,
-      dayLabel: 'Friday',
-      title: 'Friday – Swim Mobility & Easy Cardio (No Pool Access)',
-      category: 'DRY_LAND_SWIM',
-      isHardDay: false,
-      isRunImpactDay: false,
-      hasStrengthBlock: false,
-      hasSwimBlock: false,
-      isDryLandSwimSubstitute: true,
-      isGenuineZ1Recovery: false,
-      rpeTarget: 'Easy',
-      hrZoneTarget: `Z2 ${z2Zone.minBpm}–${z2Zone.maxBpm} bpm`,
-      estDurationMin: 40,
-      runMiles: 0,
-      runZ2Miles: 0,
-      runZ4Miles: 0,
-      warmup: ['5 min shoulder and hip warm-up'],
-      blocks: bulletsToBlocks('Workout', friNoPoolBullets),
-      coachBullets: friNoPoolBullets,
-      cooldown: ['5 min stretching'],
-      safetyReminders: ['Secure 25m lap pool access as soon as possible.'],
-    });
-  } else {
-    const friReps = weekNumber === 1 ? 8 : weekNumber === 2 ? 10 : 12;
-    const friSwimBullets = [
-      'Warm-Up: 100m easy freestyle or CSS swim (stop at each wall if needed)',
-      `Main Set: ${friReps} × 25m smooth, long strokes (30–45s rest between lengths — count your strokes and stay streamlined)`,
-      'Cool-Down: 50m super-easy swim + 5 min shoulder stretching',
-    ];
-    days.push({
-      id: `w${weekNumber}-d5`,
-      weekNumber,
-      dayNumber: 5,
-      dayLabel: 'Friday',
-      title: 'Friday – Swim Technique & Distance',
-      category: 'SWIM_TECH',
-      isHardDay: false,
-      isRunImpactDay: false,
-      hasStrengthBlock: false,
-      hasSwimBlock: true,
-      isDryLandSwimSubstitute: false,
-      isGenuineZ1Recovery: false,
-      rpeTarget: 'Easy-Moderate',
-      hrZoneTarget: `Z2 ${z2Zone.minBpm}–${z2Zone.maxBpm} bpm`,
-      estDurationMin: 35,
-      runMiles: 0,
-      runZ2Miles: 0,
-      runZ4Miles: 0,
-      warmup: ['5 min dry-land arm circles before entering pool'],
-      blocks: bulletsToBlocks('Workout', friSwimBullets),
-      coachBullets: friSwimBullets,
-      cooldown: ['50m easy cool-down'],
-      safetyReminders: ['Always swim under supervision. Never practice underwater breath-holds alone.'],
-    });
-  }
-
-  // SATURDAY – Long Easy Run (auto-scaled down to 20-25 min run-walk or low-impact cardio if Age 35+, BMI >27.5, or Prior Injury)
-  const satBullets = lowImpactProtected
-    ? [
-        `Easy Run-Walk (Joint-Safe Scale): ${weekNumber === 1 ? '20' : '25'} min run-walk (2 min easy jog / 1 min brisk walk) OR 30 min low-impact bike/elliptical`,
-        'Pacing Rule: Keep effort completely conversational—never race your Saturday endurance session',
-        'Recovery: 10 min calf, quad, hip flexor, and hamstring stretching right after',
-      ]
-    : [
-        `Long Easy Run: ${satEasyMiles}-mile easy conversational run (~${easyPaceMin}–${easyPaceMax}/mi)`,
-        'Pacing Rule: If you cannot speak in full sentences, slow down—this builds your aerobic engine without beating up your legs',
-        'Recovery: 10 min post-run walking cool-down and lower-body stretching',
-      ];
-
-  days.push({
-    id: `w${weekNumber}-d6`,
-    weekNumber,
-    dayNumber: 6,
-    dayLabel: 'Saturday',
-    title: lowImpactProtected
-      ? 'Saturday – Easy Run-Walk / Low-Impact Endurance'
-      : 'Saturday – Long Easy Run',
-    category: 'RUN_Z2',
-    isHardDay: false,
-    isRunImpactDay: true,
-    hasStrengthBlock: false,
-    hasSwimBlock: false,
-    isDryLandSwimSubstitute: false,
-    isGenuineZ1Recovery: false,
-    rpeTarget: 'Easy',
-    hrZoneTarget: `Z2 ${z2Zone.minBpm}–${z2Zone.maxBpm} bpm`,
-    estDurationMin: lowImpactProtected ? 35 : 40,
-    runMiles: satEasyMiles,
-    runZ2Miles: satEasyMiles,
-    runZ4Miles: 0,
-    warmup: ['5 min brisk walk + leg swings'],
-    blocks: bulletsToBlocks('Workout', satBullets),
-    coachBullets: satBullets,
-    cooldown: ['10 min stretch + hydrate'],
-    safetyReminders: [],
-  });
-
-  // SUNDAY – Full Rest
-  const sunBullets = [
-    'Off day — no hard workouts today.',
-    'Stretch tight areas (calves, hips, shoulders), hydrate steadily, and eat full balanced meals.',
-    'Aim for 7–9 hours of sleep so you start Monday fresh.',
-  ];
-  days.push({
-    id: `w${weekNumber}-d7`,
-    weekNumber,
-    dayNumber: 7,
-    dayLabel: 'Sunday',
-    title: 'Sunday – Full Rest',
-    category: 'REST',
-    isHardDay: false,
-    isRunImpactDay: false,
-    hasStrengthBlock: false,
-    hasSwimBlock: false,
-    isDryLandSwimSubstitute: false,
-    isGenuineZ1Recovery: true,
-    rpeTarget: 'Rest',
-    hrZoneTarget: 'Off Day',
-    estDurationMin: 15,
-    runMiles: 0,
-    runZ2Miles: 0,
-    runZ4Miles: 0,
-    warmup: [],
-    blocks: bulletsToBlocks('Recovery', sunBullets),
-    coachBullets: sunBullets,
-    cooldown: [],
-    safetyReminders: [],
-  });
-
-  return finalizeWeekMetrics(weekNumber, days, inputs, assessment);
-}
-
-function buildTier23Week(
-  weekNumber: 1 | 2 | 3,
-  inputs: CandidateInputs,
-  assessment: AssessmentResult,
-): WeekPlan {
-  const { track, biometrics, runSplits, heartRate, tier } = assessment;
-  const hasWater = track.hasWaterEvents;
-  const noPool = hasWater && inputs.poolDays === 0;
-  const isWeightedReady = inputs.pullups >= 11 && inputs.equipment !== 'Bodyweight';
-
-  const z2Zone = heartRate.zones[1];
-  const z4Zone = heartRate.zones[3];
-  const z1Zone = heartRate.zones[0];
-
-  // Personalized pacing & reps
-  const pace800Min = formatSecondsToMMSS(runSplits.interval800MinSec);
-  const pace800Max = formatSecondsToMMSS(runSplits.interval800MaxSec);
-  const tempoPaceMin = formatSecondsToMMSS(runSplits.mileSec + 20);
-  const tempoPaceMax = formatSecondsToMMSS(runSplits.mileSec + 35);
-  const easyPaceMin = formatSecondsToMMSS(runSplits.z2EasyMinSecPerMi);
-  const easyPaceMax = formatSecondsToMMSS(runSplits.z2EasyMaxSecPerMi);
-
-  const weightedReps = weekNumber === 1 ? 4 : 5;
-  const strictSetReps = clamp(Math.round(inputs.pullups * 0.5) + (weekNumber === 3 ? 1 : 0), 4, 9);
-  const pullBullet = isWeightedReady
-    ? `Pull-Ups: 5 × ${weightedReps} weighted pull-ups (+10–25 lb belt or vest, 2 min rest)`
-    : `Pull-Ups: 5 × ${strictSetReps} strict dead-hang reps + 2 slow 5-second negatives on the final set (2 min rest)`;
-  const pullBodyweight = `Pull-Ups (No Gym): 5 × ${strictSetReps} strict dead-hang reps with a slow 3-second lower (90s rest)`;
-
-  const pushEmomReps = clamp(Math.round(inputs.pushups * 0.17) + (weekNumber === 3 ? 1 : 0), 8, 15);
-  const situpPaceTarget = clamp(Math.round(track.situpsComp / 2), 30, 45);
-
-  const track800Count = weekNumber === 1 ? 3 : 4;
-  const tueRunMiles = round1(track800Count * 0.5 + 0.5);
-  const thuTempoMin = weekNumber === 1 ? 20 : weekNumber === 2 ? 22 : 25;
-  const thuRunMiles = weekNumber === 1 ? 2.8 : weekNumber === 2 ? 2.9 : 3.0;
-
-  // Determine Saturday Run vs Ruck (Tier 3 alternates with 45-60 min 25-35 lb brisk-walk ruck unless gated off)
-  const lowBmiRuckCap =
-    biometrics.categoryCode === 'UNDERWEIGHT' || biometrics.categoryCode === 'LOW_BMI';
-  const ruckLoadStr = lowBmiRuckCap ? '15–20 lb' : tier === 3 ? '25–35 lb' : '20–30 lb';
-  const doRuckThisWeek =
-    !assessment.ruckingGatedOff &&
-    tier === 3 &&
-    (weekNumber === 1 || weekNumber === 3);
-
-  const satRunMiles = doRuckThisWeek
-    ? 0
-    : biometrics.impactCapActive
-      ? weekNumber === 1
-        ? 2.0
-        : 2.2
-      : weekNumber === 1
-        ? 4.0
-        : weekNumber === 2
-          ? 4.2
-          : 4.4;
-
-  const days: RawDayPlan[] = [];
-
-  // MONDAY – Pull Strength & Push-Up Density
-  const monBullets = [
-    pullBullet,
-    `Push-Ups: 10-minute EMOM — ${pushEmomReps} strict reps at the top of every minute`,
-    `Sit-Ups: 3 × 1-minute pace sets (target ~${situpPaceTarget} clean reps/min, 60s rest)`,
-    ...(inputs.priorInjury12m
-      ? ['Lower-Body Symmetry: 3 × 8 slow single-leg split squats per leg']
-      : []),
-  ];
-  const monBodyweight = [
-    pullBodyweight,
-    `Push-Ups: 10-minute EMOM — ${pushEmomReps} strict reps every minute`,
-    `Sit-Ups: 3 × 1-minute pace sets (target ~${situpPaceTarget} reps/min, 60s rest)`,
-  ];
-
-  days.push({
-    id: `w${weekNumber}-d1`,
-    weekNumber,
-    dayNumber: 1,
-    dayLabel: 'Monday',
-    title: 'Monday – Pull Strength & Push-Up Density',
-    category: 'STRENGTH',
-    isHardDay: true,
-    isRunImpactDay: false,
-    hasStrengthBlock: true,
-    hasSwimBlock: false,
-    isDryLandSwimSubstitute: false,
-    isGenuineZ1Recovery: false,
-    rpeTarget: 'Moderate-Hard',
-    hrZoneTarget: `Strength · Z2–Z3`,
-    estDurationMin: 45,
-    runMiles: 0,
-    runZ2Miles: 0,
-    runZ4Miles: 0,
-    warmup: ['8 min dynamic shoulder/scapula prep + light push-ups'],
-    blocks: bulletsToBlocks('Workout', monBullets, monBodyweight),
-    coachBullets: monBullets,
-    bodyweightBullets: monBodyweight,
-    cooldown: ['5 min lat, chest, and forearm stretches'],
-    safetyReminders: [],
-  });
-
-  // TUESDAY – Track Speed & Maintenance Swim (hide swim for SERE/EOD; dry-land swap for 0 pool days)
-  const tueBullets = [
-    `Track Intervals: ${track800Count} × 800m at goal pace (${pace800Min}–${pace800Max} per 800m), 2 min easy walk/jog rest`,
-    'Cooldown Run: 10-minute easy conversational jog + calf/hamstring stretch',
-    ...(hasWater
-      ? noPool
-        ? [
-            'Swim Substitute (0 Pool Days): 15 min shoulder/ankle swim mobility + schedule 25m lap pool access this week',
-          ]
-        : [
-            'Maintenance Swim: 500m smooth Combat Side Stroke (CSS) + supervised 2 × 25m underwaters on 3-min cycles (lifeguard/buddy required)',
-          ]
-      : ['Mobility & Strides: 10 min hip/ankle mobility and 4 relaxed 50m build-up strides']),
-  ];
-
-  days.push({
-    id: `w${weekNumber}-d2`,
-    weekNumber,
-    dayNumber: 2,
-    dayLabel: 'Tuesday',
-    title: hasWater
-      ? noPool
-        ? 'Tuesday – Track Speed & Swim Mobility (No Pool)'
-        : 'Tuesday – Track Speed & Maintenance Swim'
-      : 'Tuesday – Track Speed & Mobility',
-    category: 'RUN_INTERVAL',
-    isHardDay: true,
-    isRunImpactDay: true,
-    hasStrengthBlock: false,
-    hasSwimBlock: hasWater && !noPool,
-    isDryLandSwimSubstitute: noPool,
-    isGenuineZ1Recovery: false,
-    rpeTarget: 'Hard',
-    hrZoneTarget: `Z4 ${z4Zone.minBpm}–${z4Zone.maxBpm} bpm`,
-    estDurationMin: hasWater && !noPool ? 65 : 45,
-    runMiles: tueRunMiles,
-    runZ2Miles: 0.5,
-    runZ4Miles: round1(tueRunMiles - 0.5),
-    warmup: ['10 min easy jog + leg swings and high knees'],
-    blocks: bulletsToBlocks('Workout', tueBullets),
-    coachBullets: tueBullets,
-    cooldown: ['5 min easy walk + lower-leg stretches'],
-    safetyReminders: hasWater
-      ? ['Always perform 2×25m underwaters with direct buddy/lifeguard supervision. Never hyperventilate.']
-      : [],
-  });
-
-  // WEDNESDAY – Pull Strength & Core
-  const wedBullets = [
-    pullBullet,
-    'Core Circuit (3 rounds, 60s rest): 1-minute plank, 25 four-count flutter kicks, and 15 V-ups',
-    'Optional Flush: 15–20 min easy bike or brisk walk to keep legs loose without extra running impact',
-  ];
-  const wedBodyweight = [
-    pullBodyweight,
-    'Core Circuit (3 rounds, 60s rest): 1-minute plank, 25 four-count flutter kicks, and 15 V-ups',
-    'Optional Flush: 15–20 min brisk walk and hip mobility',
-  ];
-
-  days.push({
-    id: `w${weekNumber}-d3`,
-    weekNumber,
-    dayNumber: 3,
-    dayLabel: 'Wednesday',
-    title: 'Wednesday – Pull Strength & Core',
-    category: 'STRENGTH',
-    isHardDay: false,
-    isRunImpactDay: false,
-    hasStrengthBlock: true,
-    hasSwimBlock: false,
-    isDryLandSwimSubstitute: false,
-    isGenuineZ1Recovery: false,
-    rpeTarget: 'Moderate',
-    hrZoneTarget: `Z1–Z2 ${z1Zone.minBpm}–${z2Zone.maxBpm} bpm`,
-    estDurationMin: 40,
-    runMiles: 0,
-    runZ2Miles: 0,
-    runZ4Miles: 0,
-    warmup: ['5 min dynamic shoulder & core activation'],
-    blocks: bulletsToBlocks('Workout', wedBullets, wedBodyweight),
-    coachBullets: wedBullets,
-    bodyweightBullets: wedBodyweight,
-    cooldown: ['5 min hanging lat stretch and torso mobility'],
-    safetyReminders: [],
-  });
-
-  // THURSDAY – Tempo Run & Push-Up Density
-  const thuBullets = [
-    `Tempo Run: 5-min easy warm-up → ${thuTempoMin}-min continuous tempo run at ${tempoPaceMin}–${tempoPaceMax}/mi → 5-min easy cool-down`,
-    `Push-Ups: 10-minute EMOM — ${pushEmomReps} strict reps at the top of every minute`,
-    'Cooldown: 5–10 min calf, hip flexor, and chest stretches',
-  ];
-
-  days.push({
-    id: `w${weekNumber}-d4`,
-    weekNumber,
-    dayNumber: 4,
-    dayLabel: 'Thursday',
-    title: 'Thursday – Tempo Run & Push-Up Density',
-    category: 'STRENGTH_RUN',
-    isHardDay: true,
-    isRunImpactDay: true,
-    hasStrengthBlock: true,
-    hasSwimBlock: false,
-    isDryLandSwimSubstitute: false,
-    isGenuineZ1Recovery: false,
-    rpeTarget: 'Moderate-Hard',
-    hrZoneTarget: `Z3–Z4 ${z4Zone.minBpm}–${z4Zone.maxBpm} bpm`,
-    estDurationMin: 50,
-    runMiles: thuRunMiles,
-    runZ2Miles: 0.75,
-    runZ4Miles: round1(Math.max(0.5, thuRunMiles - 0.75)),
-    warmup: ['5 min easy warm-up jog + dynamic leg swings'],
-    blocks: bulletsToBlocks('Workout', thuBullets, thuBullets),
-    coachBullets: thuBullets,
-    bodyweightBullets: thuBullets,
-    cooldown: ['5 min easy walk + stretch'],
-    safetyReminders: [],
-  });
-
-  // FRIDAY – Pull Strength & Pipeline Fin Swim (hide swim for SERE/EOD; dry-land swap for 0 pool days)
-  const finMeters = weekNumber === 1 ? '1,000m' : weekNumber === 2 ? '1,250m' : '1,500m';
-  const friBullets = [
-    pullBullet,
-    'Sit-Ups: 2 × 2-minute max strict reps (3 min rest between sets)',
-    ...(hasWater
-      ? noPool
-        ? [
-            'Swim Substitute (0 Pool Days): 25 min easy bike/rower + 10 min ankle & shoulder mobility',
-          ]
-        : [
-            `Pipeline Fin Swim: ${finMeters} continuous fin swim (CSS or freestyle) at steady, relaxed breathing pace`,
-          ]
+  // FRIDAY — Active in 5 & 6-day plans; Rest & Recovery in 4-day plan (Swim Day 2 moves to Sat combo in 4-day)
+  if (activeDays >= 5) {
+    const friNonWaterRunMiles = !hasWater && !lowImpactProtected ? 2.5 : 0;
+    const friNonWaterBullets = lowImpactProtected
+      ? [
+          pullSessionA,
+          'Leg & Core Conditioning Circuit (3 rounds, 60s rest): 20 walking lunges, 20 air squats, 1-min plank, 25 four-count flutter kicks, and 15 burpees',
+          'Steady Low-Impact Finish: 20 min steady bike, rower, or brisk incline walk + 3 × 45s dead-hang grip holds',
+          dryWeakFinisher,
+        ]
       : [
-          'Core & Grip Finisher: 3 rounds of 45s dead-hang from bar + 20 slow hanging knee raises',
-        ]),
-  ];
-  const friBodyweight = [
-    pullBodyweight,
-    'Sit-Ups: 2 × 2-minute max strict reps (3 min rest)',
-    ...(hasWater
-      ? noPool
-        ? ['Swim Substitute (0 Pool Days): 25 min brisk walk or bike + shoulder/ankle mobility']
-        : [`Pipeline Fin Swim: ${finMeters} continuous fin swim (CSS or freestyle)`]
-      : ['Core & Grip Finisher: 3 rounds of 45s dead-hang + 20 lying leg raises']),
-  ];
-
-  days.push({
-    id: `w${weekNumber}-d5`,
-    weekNumber,
-    dayNumber: 5,
-    dayLabel: 'Friday',
-    title: hasWater
-      ? noPool
-        ? 'Friday – Pull Strength & Swim Mobility (No Pool)'
-        : 'Friday – Pull Strength & Pipeline Fin Swim'
-      : 'Friday – Pull Strength & Core Endurance',
-    category: hasWater && !noPool ? 'SWIM_TECH' : 'STRENGTH',
-    isHardDay: false,
-    isRunImpactDay: false,
-    hasStrengthBlock: true,
-    hasSwimBlock: hasWater && !noPool,
-    isDryLandSwimSubstitute: noPool,
-    isGenuineZ1Recovery: false,
-    rpeTarget: 'Moderate',
-    hrZoneTarget: `Z2 ${z2Zone.minBpm}–${z2Zone.maxBpm} bpm`,
-    estDurationMin: hasWater && !noPool ? 60 : 40,
-    runMiles: 0,
-    runZ2Miles: 0,
-    runZ4Miles: 0,
-    warmup: ['5 min dynamic shoulder prep'],
-    blocks: bulletsToBlocks('Workout', friBullets, friBodyweight),
-    coachBullets: friBullets,
-    bodyweightBullets: friBodyweight,
-    cooldown: ['5 min shoulder, hip, and calf stretch'],
-    safetyReminders: hasWater
-      ? ['Use well-fitting fins/booties to prevent blisters; always swim with supervision.']
-      : [],
-  });
-
-  // SATURDAY – Aerobic Base Run / Ruck Progression
-  let satTitle: string;
-  let satBullets: string[];
-  let satCategory: DayPlan['category'];
-
-  if (doRuckThisWeek) {
-    const ruckMins = weekNumber === 1 ? 45 : 60;
-    satTitle = 'Saturday – Pipeline Ruck Progression';
-    satCategory = 'RUCK_DURABILITY';
-    satBullets = [
-      `Brisk-Walk Ruck: ${ruckMins} min brisk walk with ${ruckLoadStr} pack (~15:00/mi pace) — keep weight high and tight to your back`,
-      'Strict Ruck Rule: NEVER run or jog with a ruck; use short, quick walking steps to protect knees and shins',
-      'Footwear & Fuel: Wear broken-in boots/socks, sip water every 15–20 min, and stretch calves afterward',
+          pullSessionA,
+          `Steady Run or Conditioning Circuit: 25-min steady run (~${tempoPaceMin}–${tempoPaceMax}/mi, tough but controlled) OR 3-round leg/core circuit (20 lunges, 20 air squats, 1-min plank, 25 flutter kicks, 15 burpees)`,
+          'Grip & Core Finisher: 3 rounds of 45s dead-hang from bar + 20 slow hanging knee raises',
+          dryWeakFinisher,
+        ];
+    const friNonWaterBodyweight = [
+      pullSessionABodyweight,
+      ...friNonWaterBullets.slice(1),
     ];
-  } else if (biometrics.impactCapActive) {
-    satTitle = 'Saturday – Low-Impact Aerobic Endurance';
-    satCategory = 'RUN_Z2';
-    satBullets = [
-      'Aerobic Base (Joint-Safe): 25 min easy run-walk (3 min easy jog / 1 min walk) + 20 min easy bike or elliptical',
-      'Pacing Rule: Keep breathing conversational the entire time—no rucking until impact cap clears',
-      'Cooldown: 10 min calf, quad, and hamstring stretching',
+
+    const friWaterBullets = [
+      pullSessionA,
+      ...swimDay2Bullets,
+      bottleneckIsWater ? poolWeakFinisher : dryWeakFinisher,
     ];
+    const friWaterBodyweight = [
+      pullSessionABodyweight,
+      ...swimDay2Bullets,
+      bottleneckIsWater ? poolWeakFinisher : dryWeakFinisher,
+    ];
+
+    const friBullets = hasWater ? friWaterBullets : friNonWaterBullets;
+    const friBodyweight = hasWater ? friWaterBodyweight : friNonWaterBodyweight;
+
+    days.push({
+      id: `w${weekNumber}-d5`,
+      weekNumber,
+      dayNumber: 5,
+      dayLabel: 'Friday',
+      title: !hasWater
+        ? 'Friday – Pull Strength & Conditioning'
+        : noPool
+          ? 'Friday – Pull Strength & Swim Mobility (No Pool)'
+          : domain.swimLevel === 'advanced'
+            ? 'Friday – Pull Strength & Pipeline Fin Swim'
+            : 'Friday – Pull Strength & Swim Speed/Technique',
+      category:
+        hasWater && !noPool
+          ? 'SWIM_TECH'
+          : noPool
+            ? 'DRY_LAND_SWIM'
+            : friNonWaterRunMiles > 0
+              ? 'STRENGTH_RUN'
+              : 'STRENGTH',
+      isHardDay: false,
+      isRunImpactDay: friNonWaterRunMiles > 0,
+      hasStrengthBlock: true,
+      hasSwimBlock: hasWater && !noPool,
+      isDryLandSwimSubstitute: noPool,
+      isGenuineZ1Recovery: false,
+      rpeTarget: EFFORT_STEADY,
+      hrZoneTarget: EFFORT_STEADY,
+      estDurationMin: hasWater && !noPool ? 55 : 55,
+      runMiles: friNonWaterRunMiles,
+      runZ2Miles: friNonWaterRunMiles,
+      runZ4Miles: 0,
+      warmup: ['5 min dynamic shoulder prep'],
+      blocks: bulletsToBlocks('Workout', friBullets, friBodyweight),
+      coachBullets: friBullets,
+      bodyweightBullets: friBodyweight,
+      cooldown: ['5 min shoulder, hip, and calf stretch'],
+      safetyReminders: hasWater
+        ? ['Always swim under supervision. Never practice underwater breath-holds alone.']
+        : [],
+    });
   } else {
-    satTitle = 'Saturday – Aerobic Base Run';
-    satCategory = 'RUN_Z2';
-    satBullets = [
-      `Easy Aerobic Run: ${satRunMiles}-mile easy conversational run (~${easyPaceMin}–${easyPaceMax}/mi)`,
-      'Pacing Rule: Hold a smooth pace where you can talk in full sentences—save your speed for Tuesday and Thursday',
-      'Cooldown: 10 min easy walking cool-down and lower-body stretching',
-    ];
+    days.push(makeRestDay(weekNumber, 5, 'Friday', 'Friday – Rest & Recovery'));
   }
+
+  // SATURDAY (Active in 4, 5, 6-day plans) — Long Easy Run / Ruck (+ Swim Day 2 or Pull/Core in 4-day combo)
+  const satHasSwimCombo = activeDays === 4 && hasWater;
+  const satBullets =
+    activeDays === 4
+      ? hasWater
+        ? [
+            longRunOrRuckBullets[0],
+            pullSessionA,
+            ...swimDay2Bullets,
+            bottleneckIsWater ? poolWeakFinisher : longRunOrRuckBullets[2],
+          ]
+        : [
+            pullSessionA,
+            longRunOrRuckBullets[0],
+            'Leg & Core Conditioning Circuit (3 rounds, 60s rest): 20 air squats/lunges, 1-min plank, 25 four-count flutter kicks, and 15 burpees',
+            longRunOrRuckBullets[2],
+          ]
+      : longRunOrRuckBullets;
+
+  const satBodyweight =
+    activeDays === 4
+      ? hasWater
+        ? [
+            longRunOrRuckBullets[0],
+            pullSessionABodyweight,
+            ...swimDay2Bullets,
+            bottleneckIsWater ? poolWeakFinisher : longRunOrRuckBullets[2],
+          ]
+        : [
+            pullSessionABodyweight,
+            longRunOrRuckBullets[0],
+            'Leg & Core Conditioning Circuit (3 rounds, 60s rest): 20 air squats/lunges, 1-min plank, 25 four-count flutter kicks, and 15 burpees',
+            longRunOrRuckBullets[2],
+          ]
+      : undefined;
+
+  const satTitle = doRuckThisWeek
+    ? satHasSwimCombo && !noPool
+      ? 'Saturday – Pipeline Ruck & Swim Combo'
+      : 'Saturday – Pipeline Ruck Progression'
+    : satHasSwimCombo
+      ? noPool
+        ? 'Saturday – Endurance Run, Pulls & Swim Prep (No Pool)'
+        : 'Saturday – Long Easy Run & Swim Combo'
+      : lowImpactProtected
+        ? 'Saturday – Easy Run-Walk / Low-Impact Endurance'
+        : 'Saturday – Long Easy Run';
 
   days.push({
     id: `w${weekNumber}-d6`,
@@ -972,59 +1171,36 @@ function buildTier23Week(
     dayNumber: 6,
     dayLabel: 'Saturday',
     title: satTitle,
-    category: satCategory,
+    category: doRuckThisWeek ? 'RUCK_DURABILITY' : 'RUN_Z2',
     isHardDay: false,
     isRunImpactDay: true,
-    hasStrengthBlock: false,
-    hasSwimBlock: false,
-    isDryLandSwimSubstitute: false,
+    hasStrengthBlock: activeDays === 4,
+    hasSwimBlock: satHasSwimCombo && !noPool,
+    isDryLandSwimSubstitute: satHasSwimCombo && noPool,
     isGenuineZ1Recovery: false,
-    rpeTarget: 'Easy-Moderate',
-    hrZoneTarget: `Z2 ${z2Zone.minBpm}–${z2Zone.maxBpm} bpm`,
-    estDurationMin: doRuckThisWeek ? 60 : 45,
-    runMiles: satRunMiles,
-    runZ2Miles: satRunMiles,
+    rpeTarget: doRuckThisWeek ? EFFORT_STEADY : EFFORT_EASY,
+    hrZoneTarget: doRuckThisWeek ? EFFORT_STEADY : EFFORT_EASY,
+    estDurationMin: doRuckThisWeek || activeDays === 4 ? 60 : 50,
+    runMiles: longRunMiles,
+    runZ2Miles: longRunMiles,
     runZ4Miles: 0,
     warmup: ['5 min brisk walk + dynamic leg and ankle prep'],
-    blocks: bulletsToBlocks('Workout', satBullets),
+    blocks: bulletsToBlocks('Workout', satBullets, satBodyweight),
     coachBullets: satBullets,
+    bodyweightBullets: satBodyweight,
     cooldown: ['10 min stretch + hydrate'],
-    safetyReminders: doRuckThisWeek
-      ? ['Do NOT run with a rucksack. Stop if sharp shin, foot, or knee pain appears.']
-      : [],
+    safetyReminders: [
+      ...(doRuckThisWeek
+        ? ['Do NOT run with a rucksack. Stop if sharp shin, foot, or knee pain appears.']
+        : []),
+      ...(satHasSwimCombo
+        ? ['Always swim with a lifeguard or buddy watching. Never hyperventilate.']
+        : []),
+    ],
   });
 
-  // SUNDAY – Full Rest
-  const sunBullets = [
-    'Off day — full rest and recovery.',
-    'Stretch calves, hips, and shoulders, hydrate well, and eat full whole-food meals.',
-    'Aim for 7–9 hours of sleep to lock in your weekly gains.',
-  ];
-  days.push({
-    id: `w${weekNumber}-d7`,
-    weekNumber,
-    dayNumber: 7,
-    dayLabel: 'Sunday',
-    title: 'Sunday – Full Rest',
-    category: 'REST',
-    isHardDay: false,
-    isRunImpactDay: false,
-    hasStrengthBlock: false,
-    hasSwimBlock: false,
-    isDryLandSwimSubstitute: false,
-    isGenuineZ1Recovery: true,
-    rpeTarget: 'Rest',
-    hrZoneTarget: 'Off Day',
-    estDurationMin: 15,
-    runMiles: 0,
-    runZ2Miles: 0,
-    runZ4Miles: 0,
-    warmup: [],
-    blocks: bulletsToBlocks('Recovery', sunBullets),
-    coachBullets: sunBullets,
-    cooldown: [],
-    safetyReminders: [],
-  });
+  // SUNDAY — Full Rest
+  days.push(makeRestDay(weekNumber, 7, 'Sunday', 'Sunday – Full Rest'));
 
   return finalizeWeekMetrics(weekNumber, days, inputs, assessment);
 }
@@ -1034,11 +1210,10 @@ function buildWeek4Deload(
   assessment: AssessmentResult,
   baselineWeek3Miles: number,
 ): WeekPlan {
-  const { track, heartRate, runSplits } = assessment;
+  const { track, runSplits } = assessment;
   const hasWater = track.hasWaterEvents;
   const noPool = hasWater && inputs.poolDays === 0;
   const isDft = inputs.mode === 'DFT';
-  const z2Zone = heartRate.zones[1];
 
   const targetLapStr = formatSecondsToMMSS(track.runMinSec / (track.runDistanceMiles * 4.02336));
   const easyPaceMin = formatSecondsToMMSS(runSplits.z2EasyMinSecPerMi);
@@ -1090,7 +1265,7 @@ function buildWeek4Deload(
             'Water Events (Pending Pool Access): Once you have a 25m pool + lifeguard, add the 30-min rest → 2×25m Underwater (3-min cycles) → Surface Swim',
           ]
         : [
-            `Water Events (After 30-min Rest): Supervised 2×25m Underwaters (3-min cycles) → ${track.swimDistanceMeters}m Timed Swim (Cutoff: ${formatSecondsToMMSS(track.swimMinSec ?? 900)} | Comp: ${formatSecondsToMMSS(track.swimCompSec ?? 600)})`,
+            `Water Events (After 30-min Rest): Supervised 2×25m Underwaters (3-min cycles) → ${track.swimDistanceMeters}m Timed Swim (Cutoff: ${formatSecondsToMMSS(track.swimMinSec ?? 750)} | Comp: ${formatSecondsToMMSS(track.swimCompSec ?? 600)})`,
           ]
       : ['Post-Test: Walk 10 minutes to cool down, hydrate, and log your new baseline scores in Tab 1!']),
   ];
@@ -1123,8 +1298,8 @@ function buildWeek4Deload(
       hasSwimBlock: false,
       isDryLandSwimSubstitute: false,
       isGenuineZ1Recovery: false,
-      rpeTarget: 'Light',
-      hrZoneTarget: `Z2 ${z2Zone.minBpm}–${z2Zone.maxBpm} bpm`,
+      rpeTarget: EFFORT_EASY,
+      hrZoneTarget: EFFORT_EASY,
       estDurationMin: 30,
       runMiles: monRunMiles,
       runZ2Miles: 0.25,
@@ -1153,8 +1328,8 @@ function buildWeek4Deload(
       hasSwimBlock: hasWater && !noPool,
       isDryLandSwimSubstitute: noPool,
       isGenuineZ1Recovery: true,
-      rpeTarget: 'Light',
-      hrZoneTarget: `Z1–Z2 ${z2Zone.minBpm}–${z2Zone.maxBpm} bpm`,
+      rpeTarget: EFFORT_EASY,
+      hrZoneTarget: EFFORT_EASY,
       estDurationMin: 25,
       runMiles: tueRunMiles,
       runZ2Miles: tueRunMiles,
@@ -1165,56 +1340,8 @@ function buildWeek4Deload(
       cooldown: ['5 min stretch'],
       safetyReminders: hasWater ? ['Always swim with a lifeguard or buddy watching.'] : [],
     },
-    {
-      id: 'w4-d3',
-      weekNumber: 4,
-      dayNumber: 3,
-      dayLabel: 'Wednesday',
-      title: 'Wednesday – Full Rest (48-Hour Taper)',
-      category: 'REST',
-      isHardDay: false,
-      isRunImpactDay: false,
-      hasStrengthBlock: false,
-      hasSwimBlock: false,
-      isDryLandSwimSubstitute: false,
-      isGenuineZ1Recovery: true,
-      rpeTarget: 'Rest',
-      hrZoneTarget: 'Off Day',
-      estDurationMin: 15,
-      runMiles: 0,
-      runZ2Miles: 0,
-      runZ4Miles: 0,
-      warmup: [],
-      blocks: bulletsToBlocks('Recovery', wedBullets),
-      coachBullets: wedBullets,
-      cooldown: [],
-      safetyReminders: [],
-    },
-    {
-      id: 'w4-d4',
-      weekNumber: 4,
-      dayNumber: 4,
-      dayLabel: 'Thursday',
-      title: 'Thursday – Full Rest (48-Hour Taper)',
-      category: 'REST',
-      isHardDay: false,
-      isRunImpactDay: false,
-      hasStrengthBlock: false,
-      hasSwimBlock: false,
-      isDryLandSwimSubstitute: false,
-      isGenuineZ1Recovery: true,
-      rpeTarget: 'Rest',
-      hrZoneTarget: 'Off Day',
-      estDurationMin: 15,
-      runMiles: 0,
-      runZ2Miles: 0,
-      runZ4Miles: 0,
-      warmup: [],
-      blocks: bulletsToBlocks('Recovery', thuBullets),
-      coachBullets: thuBullets,
-      cooldown: [],
-      safetyReminders: [],
-    },
+    makeRestDay(4, 3, 'Wednesday', 'Wednesday – Full Rest (48-Hour Taper)', wedBullets),
+    makeRestDay(4, 4, 'Thursday', 'Thursday – Full Rest (48-Hour Taper)', thuBullets),
     {
       id: 'w4-d5',
       weekNumber: 4,
@@ -1232,8 +1359,8 @@ function buildWeek4Deload(
       hasSwimBlock: hasWater && !isDft && !noPool,
       isDryLandSwimSubstitute: hasWater && !isDft && noPool,
       isGenuineZ1Recovery: false,
-      rpeTarget: 'Max Test Effort',
-      hrZoneTarget: `Test Effort`,
+      rpeTarget: EFFORT_HARD,
+      hrZoneTarget: EFFORT_HARD,
       estDurationMin: hasWater && !isDft ? 80 : 40,
       runMiles: mockRunDist,
       runZ2Miles: 0,
@@ -1264,8 +1391,8 @@ function buildWeek4Deload(
       hasSwimBlock: false,
       isDryLandSwimSubstitute: false,
       isGenuineZ1Recovery: true,
-      rpeTarget: 'Very Easy',
-      hrZoneTarget: 'Easy Walk',
+      rpeTarget: EFFORT_EASY,
+      hrZoneTarget: EFFORT_EASY,
       estDurationMin: 30,
       runMiles: 0,
       runZ2Miles: 0,
@@ -1276,31 +1403,7 @@ function buildWeek4Deload(
       cooldown: [],
       safetyReminders: [],
     },
-    {
-      id: 'w4-d7',
-      weekNumber: 4,
-      dayNumber: 7,
-      dayLabel: 'Sunday',
-      title: 'Sunday – Full Rest',
-      category: 'REST',
-      isHardDay: false,
-      isRunImpactDay: false,
-      hasStrengthBlock: false,
-      hasSwimBlock: false,
-      isDryLandSwimSubstitute: false,
-      isGenuineZ1Recovery: true,
-      rpeTarget: 'Rest',
-      hrZoneTarget: 'Off Day',
-      estDurationMin: 15,
-      runMiles: 0,
-      runZ2Miles: 0,
-      runZ4Miles: 0,
-      warmup: [],
-      blocks: bulletsToBlocks('Recovery', sunBullets),
-      coachBullets: sunBullets,
-      cooldown: [],
-      safetyReminders: [],
-    },
+    makeRestDay(4, 7, 'Sunday', 'Sunday – Full Rest', sunBullets),
   ];
 
   const days: DayPlan[] = rawDays.map((day) => ({
@@ -1310,7 +1413,6 @@ function buildWeek4Deload(
 
   const totalRunMiles = round1(days.reduce((sum, d) => sum + d.runMiles, 0));
   const totalZ2 = round1(days.reduce((sum, d) => sum + d.runZ2Miles, 0));
-  const totalZ4 = round1(days.reduce((sum, d) => sum + d.runZ4Miles, 0));
   const z2RunPct = totalRunMiles > 0 ? Math.round((totalZ2 / totalRunMiles) * 100) : 0;
   const z4RunPct = totalRunMiles > 0 ? Math.max(0, 100 - z2RunPct) : 0;
   const longestSingleRunMi = round1(Math.max(0, ...days.map((d) => d.runMiles)));
@@ -1364,202 +1466,17 @@ function getSwtwWarmupMeta(
   }
 }
 
-function parseBulletToProtocolItem(
-  bullet: string,
-  day: RawDayPlan,
-  assessment: AssessmentResult,
-): ProtocolSetDetail {
-  const [z1, z2, z3, z4, z5] = assessment.heartRate.zones;
+function parseBulletToProtocolItem(bullet: string, day: RawDayPlan): ProtocolSetDetail {
   const colonIdx = bullet.indexOf(':');
   const label =
     colonIdx > 0 && colonIdx <= 38 ? bullet.slice(0, colonIdx).trim() : 'Session Directive';
   const prescription =
     colonIdx > 0 && colonIdx <= 38 ? bullet.slice(colonIdx + 1).trim() : bullet;
-  const lower = `${label} ${prescription}`.toLowerCase();
-
-  if (day.category === 'MOCK_IFT') {
-    if (lower.includes('calisthenics') || lower.includes('pull-up')) {
-      return {
-        label,
-        prescription,
-        effortCue: 'RPE 9.5–10 · 0 RIR (Max Strict Standard Reps)',
-        notes: 'Strict AETC Form 1035 ROM — zero kipping, full lockout, exact rest clock.',
-      };
-    }
-    if (lower.includes('timed run')) {
-      return {
-        label,
-        prescription,
-        effortCue: `Z4–Z5 · ${z4.minBpm}–${z5.maxBpm} bpm · RPE 9.5–10`,
-        notes: 'Negative-split first 400m slightly controlled, then hold target cutoff pace.',
-      };
-    }
-    if (lower.includes('water events')) {
-      return {
-        label,
-        prescription,
-        effortCue: `Z3–Z4 · ${z3.minBpm}–${z4.maxBpm} bpm · RPE 8–9`,
-        notes: 'Strict 30-min rest before water. Lifeguard/buddy required for 2×25m underwaters.',
-      };
-    }
-    return {
-      label,
-      prescription,
-      effortCue: `Z1 · ${z1.minBpm}–${z1.maxBpm} bpm · RPE 3–4`,
-    };
-  }
-
-  if (day.category === 'REST') {
-    return {
-      label,
-      prescription,
-      effortCue: 'Off Day · RPE 1–3 (Parasympathetic Recovery)',
-    };
-  }
-
-  if (day.category === 'DELOAD_TUNEUP') {
-    if (lower.includes('calisthenics')) {
-      return {
-        label,
-        prescription,
-        effortCue: 'RPE 5–6 · 4–5 RIR (Crisp Taper Volume)',
-        notes: 'Stop well short of muscular fatigue to maximize Friday freshness.',
-      };
-    }
-    if (lower.includes('400m') || lower.includes('shakeout')) {
-      return {
-        label,
-        prescription,
-        effortCue: `Z2–Z3 · ${z2.minBpm}–${z3.maxBpm} bpm · RPE 5–6`,
-      };
-    }
-    if (lower.includes('swim') || lower.includes('cardio')) {
-      return {
-        label,
-        prescription,
-        effortCue: `Z1–Z2 · ${z1.minBpm}–${z2.maxBpm} bpm · RPE 4–5`,
-      };
-    }
-    return {
-      label,
-      prescription,
-      effortCue: `Z1 · ${z1.minBpm}–${z1.maxBpm} bpm · RPE 3–4`,
-    };
-  }
-
-  if (lower.includes('pull-up') || lower.includes('weighted pull')) {
-    return {
-      label,
-      prescription,
-      effortCue: 'RPE 7–8 · 2–3 RIR (Strict Dead-Hang)',
-      notes: 'Full elbow lockout at bottom, chin clearly over bar, controlled eccentric lower.',
-    };
-  }
-  if (lower.includes('push-up')) {
-    return {
-      label,
-      prescription,
-      effortCue: 'RPE 7–8 · 2–3 RIR (EMOM / Density Pacing)',
-      notes: 'Rigid plank line, elbows to 90° bottom, full lockout at top.',
-    };
-  }
-  if (lower.includes('sit-up')) {
-    return {
-      label,
-      prescription,
-      effortCue: 'RPE 7–8 · 2–3 RIR (Cadence Control)',
-      notes: 'Shoulder blades touch mat on descent; elbows touch knees/thighs on ascent.',
-    };
-  }
-  if (lower.includes('lower-body symmetry') || lower.includes('split squat')) {
-    return {
-      label,
-      prescription,
-      effortCue: 'RPE 6–7 · 3 RIR (Controlled 3s Eccentric)',
-    };
-  }
-  if (lower.includes('core') || lower.includes('grip')) {
-    return {
-      label,
-      prescription,
-      effortCue: 'RPE 6–7 · 3–4 RIR (Braced Posture)',
-    };
-  }
-  if (
-    lower.includes('track interval') ||
-    lower.includes('400m') ||
-    lower.includes('800m') ||
-    lower.includes('run-walk interval')
-  ) {
-    return {
-      label,
-      prescription,
-      effortCue: `Z4 · ${z4.minBpm}–${z4.maxBpm} bpm · RPE 8–9 (1–2 Words)`,
-      notes: 'Hit target lap split consistently—do not sprint rep 1 and fade on final reps.',
-    };
-  }
-  if (lower.includes('tempo run')) {
-    return {
-      label,
-      prescription,
-      effortCue: `Z3–Z4 · ${z3.minBpm}–${z4.maxBpm} bpm · RPE 7–8 (1–2 Short Sentences)`,
-    };
-  }
-  if (lower.includes('ruck')) {
-    return {
-      label,
-      prescription,
-      effortCue: `Z2–Z3 · ${z2.minBpm}–${z3.maxBpm} bpm · RPE 5–7 (Brisk Walk Only)`,
-      notes: 'Short rapid stride, weight high & tight, NEVER run or jog with a rucksack.',
-    };
-  }
-  if (lower.includes('fin swim') || lower.includes('maintenance swim') || lower.includes('main swim') || lower.includes('main set') || lower.includes('water confidence')) {
-    return {
-      label,
-      prescription,
-      effortCue: `Z2 · ${z2.minBpm}–${z2.maxBpm} bpm · RPE 5–6 (Relaxed Exhale)`,
-      notes: 'Prioritize streamline glide length and calm nasal/oral exhale underwater.',
-    };
-  }
-  if (
-    lower.includes('easy run') ||
-    lower.includes('long easy run') ||
-    lower.includes('aerobic base') ||
-    lower.includes('easy aerobic') ||
-    lower.includes('cooldown run')
-  ) {
-    return {
-      label,
-      prescription,
-      effortCue: `Z2 · ${z2.minBpm}–${z2.maxBpm} bpm · RPE 5–6 (Conversational)`,
-    };
-  }
-  if (
-    lower.includes('low-impact cardio') ||
-    lower.includes('easy cardio') ||
-    lower.includes('easy bike') ||
-    lower.includes('optional flush') ||
-    lower.includes('recovery flush') ||
-    lower.includes('swim substitute')
-  ) {
-    return {
-      label,
-      prescription,
-      effortCue: `Z1–Z2 · ${z1.minBpm}–${z2.maxBpm} bpm · RPE 4–5 (Normal Talking)`,
-    };
-  }
-  if (lower.includes('mobility') || lower.includes('stretch') || lower.includes('cool-down') || lower.includes('cooldown') || lower.includes('warm-up')) {
-    return {
-      label,
-      prescription,
-      effortCue: `Z1 · ${z1.minBpm}–${z1.maxBpm} bpm · RPE 3–4 (Mobility & Recovery)`,
-    };
-  }
 
   return {
     label,
     prescription,
-    effortCue: `Execution Standard · ${day.hrZoneTarget}`,
+    effortCue: day.hrZoneTarget,
   };
 }
 
@@ -1568,162 +1485,38 @@ function buildDayFullProtocol(
   inputs: CandidateInputs,
   assessment: AssessmentResult,
 ): DayFullProtocol {
-  const [z1, z2, z3, z4, z5] = assessment.heartRate.zones;
-  const hrMax = assessment.heartRate.hrMax;
   const warmupMeta = getSwtwWarmupMeta(day.category);
-
-  let sessionIntent = '';
-  let energySystem = '';
-  let hrZoneDetail = '';
-  let rpeRirDetail = '';
-
-  switch (day.category) {
-    case 'STRENGTH_RUN': {
-      const isTrackIntervals = day.dayNumber === 1 && assessment.tier === 1;
-      sessionIntent = isTrackIntervals
-        ? 'Build strict dead-hang pulling/calisthenics patterns paired with goal-pace 400m track economy.'
-        : 'Develop sustained upper-body calisthenics stamina alongside controlled threshold tempo running.';
-      energySystem = isTrackIntervals
-        ? 'Anaerobic Glycolytic (400m Track / Calisthenics Density) + Aerobic Recovery'
-        : 'Aerobic Threshold / Lactate Clearance (Tempo Run) + Muscular Endurance';
-      hrZoneDetail = isTrackIntervals
-        ? `Intervals: Z4 · ${z4.minBpm}–${z4.maxBpm} bpm (80–90% Tanaka HRmax ${hrMax} bpm)`
-        : `Tempo: Z3–Z4 · ${z3.minBpm}–${z4.maxBpm} bpm (70–90% Tanaka HRmax ${hrMax} bpm)`;
-      rpeRirDetail = isTrackIntervals
-        ? 'Calisthenics: RPE 7–8 (2–3 RIR) · 400m Run: RPE 8–9 (1–2 Words Talk Test)'
-        : 'Calisthenics: RPE 7–8 (2–3 RIR) · Tempo Run: RPE 7–8 (1–2 Short Sentences)';
-      break;
-    }
-    case 'STRENGTH':
-      sessionIntent =
-        'Build strict dead-hang pulling force, shoulder girdle durability, and high-density calisthenics output.';
-      energySystem = 'Phosphagen / ATP-PC (Primary Pulls) & Anaerobic Glycolytic (EMOM / Core)';
-      hrZoneDetail = `Strength / Rest: Z1–Z2 · ${z1.minBpm}–${z2.maxBpm} bpm (Tanaka HRmax ${hrMax} bpm)`;
-      rpeRirDetail = 'Primary Strength/Pulls: RPE 7–8 (2–3 RIR) · EMOM/Core: RPE 6–8 (2–4 RIR)';
-      break;
-    case 'RUN_INTERVAL':
-      sessionIntent =
-        'Raise VO2max running velocity, 800m IFT split pacing precision, and neuromuscular stride efficiency.';
-      energySystem = 'Anaerobic Threshold / VO2max Glycolytic Intervals (80–90% HRmax)';
-      hrZoneDetail = `Work: Z4 · ${z4.minBpm}–${z4.maxBpm} bpm · Jog/Swim: Z2 · ${z2.minBpm}–${z2.maxBpm} bpm (HRmax ${hrMax})`;
-      rpeRirDetail = '800m Repeats: RPE 8–9 (1–2 Words) · Cooldown / Swim: RPE 5–6 (Conversational)';
-      break;
-    case 'RUN_Z2':
-      sessionIntent =
-        'Expand aerobic mitochondrial base, capillary density, and lower-limb tissue tolerance without excess mechanical fatigue.';
-      energySystem = 'Aerobic Capacity / Oxidative Base (60–70% Tanaka HRmax — Polarized 80/20)';
-      hrZoneDetail = `Z2 · ${z2.minBpm}–${z2.maxBpm} bpm (60–70% Tanaka HRmax ${hrMax} bpm)`;
-      rpeRirDetail = 'Run/Endurance: RPE 5–6 (Full-Sentence Conversational) · Core: RPE 6–7 (3–4 RIR)';
-      break;
-    case 'SWIM_TECH':
-      sessionIntent =
-        'Refine stroke-length efficiency, rhythmic bilateral breathing, and continuous aquatic endurance under supervision.';
-      energySystem = 'Aerobic Oxidative Aquatic Conditioning (+ Pulling Strength if paired)';
-      hrZoneDetail = `Swim: Z2 · ${z2.minBpm}–${z2.maxBpm} bpm (Tanaka HRmax ${hrMax} bpm — calm breathing)`;
-      rpeRirDetail = day.hasStrengthBlock
-        ? 'Pulls/Sit-Ups: RPE 7–8 (2–3 RIR) · Swim: RPE 5–6 (Controlled Rhythmic Exhale)'
-        : 'Swim & Water Confidence: RPE 5–6 (Controlled Rhythmic Exhale, Zero Panic)';
-      break;
-    case 'DRY_LAND_SWIM':
-      sessionIntent =
-        'Preserve aerobic capacity and overhead swim shoulder/ankle mobility while securing 2×/wk 25m lap pool access.';
-      energySystem = 'Aerobic Oxidative Cross-Training (Low Impact) + Aquatic Mobility';
-      hrZoneDetail = `Z2 · ${z2.minBpm}–${z2.maxBpm} bpm (60–70% Tanaka HRmax ${hrMax} bpm)`;
-      rpeRirDetail = 'Cardio: RPE 5–6 (Conversational) · Core/Mobility: RPE 5–6 (4–5 RIR)';
-      break;
-    case 'RUCK_DURABILITY':
-      sessionIntent =
-        'Condition pipeline load-carriage posture, foot/ankle connective tissue, and brisk 15:00/mi walking efficiency.';
-      energySystem = 'Aerobic Endurance / Sustained Load-Carriage Oxidative System';
-      hrZoneDetail = `Z2–Z3 · ${z2.minBpm}–${z3.maxBpm} bpm (60–80% Tanaka HRmax ${hrMax} bpm)`;
-      rpeRirDetail = 'Brisk Ruck: RPE 5–7 (Conversational to Short Sentences · Zero Running)';
-      break;
-    case 'Z1_RECOVERY':
-      sessionIntent =
-        'Accelerate active venous return, joint range of motion, and autonomic recovery with zero skeletal impact stress.';
-      energySystem = 'Active Recovery / Low-Intensity Aerobic Oxidative (50–65% HRmax)';
-      hrZoneDetail = `Z1 · ${z1.minBpm}–${z1.maxBpm} bpm (cap <= ${z2.maxBpm} bpm · Tanaka HRmax ${hrMax})`;
-      rpeRirDetail = 'Active Flush: RPE 4–5 (Normal Talking) · Core/Mobility: RPE 5–6 (4–5 RIR)';
-      break;
-    case 'DELOAD_TUNEUP':
-      sessionIntent =
-        'Flush accumulated mesocycle fatigue (~40–50% volume taper) while preserving crisp neuromuscular snap for Friday Mock IFT.';
-      energySystem = 'Neuromuscular Sharpening & Taper Supercompensation';
-      hrZoneDetail = `Z1–Z2 · ${z1.minBpm}–${z2.maxBpm} bpm (Tanaka HRmax ${hrMax} bpm)`;
-      rpeRirDetail = 'Calisthenics: RPE 5–6 (4–5 RIR — Zero Failure) · Cardio/Swim: RPE 4–5 (Easy)';
-      break;
-    case 'MOCK_IFT':
-      sessionIntent =
-        'Validate 4-week readiness gains under exact AETC Form 1035 test sequence, movement standards, and official rest clocks.';
-      energySystem = 'Full-Spectrum Test Output — Calisthenics Stamina, VO2max Run & Aquatic Capacity';
-      hrZoneDetail = `Run/Test Peak: Z4–Z5 · ${z4.minBpm}–${z5.maxBpm} bpm (80–100% Tanaka HRmax ${hrMax} bpm)`;
-      rpeRirDetail = 'Timed Test Events: RPE 9.5–10 (0 RIR All-Out Standard Execution)';
-      break;
-    case 'REST':
-    default:
-      sessionIntent =
-        'Complete physiological supercompensation, muscle glycogen replenishment, and bone/tendon remodeling.';
-      energySystem = 'Parasympathetic Recovery & Connective-Tissue Repair';
-      hrZoneDetail = `Resting HR · Complete Off Day (Tanaka HRmax ${hrMax} bpm)`;
-      rpeRirDetail = 'RPE 1–3 (No Effort) · Hydration, Full Meals & 7–9 Hours Sleep';
-      break;
-  }
 
   const coachingCues: string[] = [];
 
-  if (day.isRunImpactDay || day.category === 'RUCK_DURABILITY') {
-    coachingCues.push(
-      'Load Progression Guardrail: Cap single-run distance increases <= +10% per 30 days and 2-week running volume <= +30% to prevent tibial/bone-stress injury.',
-    );
-  }
-
   if (inputs.age >= 35 && day.category !== 'REST') {
     coachingCues.push(
-      'Age 35+ Tendon & Recovery Cue: Extend dynamic warm-up to 12–15 min, use controlled 3-second eccentrics on pulling/lower-body reps, and keep impact days non-consecutive.',
-    );
-  }
-
-  if (inputs.sex === 'F') {
-    coachingCues.push(
-      'Female Athlete & REDs Guardrail: Maintain strict dead-hang pulling frequency 3×/wk (form before load) and fuel ~45 kcal/kg FFM/day with 1.6–2.0 g/kg protein, calcium, iron, and Vitamin D.',
+      'Age 35+ Recovery Cue: Take 10–15 min to warm up, lower slowly on pull-ups and squats, and keep running days non-consecutive.',
     );
   }
 
   if (assessment.biometrics.categoryCode === 'HIGH_BMI_ADIPOSITY') {
     coachingCues.push(
-      'High-BMI Joint Protection: Keep running on non-consecutive days, substitute low-impact bike/elliptical/swim for extra aerobic volume, and keep rucking gated off until impact cap clears.',
-    );
-  } else if (
-    assessment.biometrics.categoryCode === 'UNDERWEIGHT' ||
-    assessment.biometrics.categoryCode === 'LOW_BMI'
-  ) {
-    coachingCues.push(
-      'Low-BMI Fueling & Ruck Cap: Maintain a +300–400 kcal/day whole-food surplus (1.6–2.0 g/kg protein) and cap any ruck load strictly at <= 20 lb.',
+      'Joint Protection: Keep running on non-consecutive days and use bike, elliptical, or swim for extra cardio.',
     );
   }
 
   if (inputs.priorInjury12m && day.category !== 'REST') {
     coachingCues.push(
-      'Prior 12-Month Injury Protocol: Respect the 16-week protective ramp, keep unilateral lower-body symmetry work strict, and stop immediately if localized pain reaches >= 3/10 or alters gait.',
-    );
-  }
-
-  if (day.isDryLandSwimSubstitute) {
-    coachingCues.push(
-      'Pool Access Priority: Lock in 2×/wk supervised 25m lap pool access before attempting timed 500m/1500m swims or supervised 2×25m underwaters.',
+      'Injury Guardrail: Stop immediately if sharp pain hits 3/10 or alters your stride.',
     );
   }
 
   return {
-    sessionIntent,
-    energySystem,
-    hrZoneDetail,
-    rpeRirDetail,
+    sessionIntent: day.title,
+    energySystem: day.hrZoneTarget,
+    hrZoneDetail: day.hrZoneTarget,
+    rpeRirDetail: day.hrZoneTarget,
     swtwWarmupType: warmupMeta.type,
     swtwWarmupLabel: warmupMeta.label,
-    protocolItems: day.coachBullets.map((b) => parseBulletToProtocolItem(b, day, assessment)),
+    protocolItems: day.coachBullets.map((b) => parseBulletToProtocolItem(b, day)),
     bodyweightProtocolItems: day.bodyweightBullets
-      ? day.bodyweightBullets.map((b) => parseBulletToProtocolItem(b, day, assessment))
+      ? day.bodyweightBullets.map((b) => parseBulletToProtocolItem(b, day))
       : undefined,
     coachingCues,
   };
@@ -1782,19 +1575,11 @@ export function generateMesocyclePlan(
   assessment: AssessmentResult,
 ): MesocyclePlan {
   const priority = buildTopPriority(inputs, assessment);
+  const domain = evaluateDomainProfile(inputs, assessment);
 
-  const w1 =
-    assessment.tier === 1
-      ? buildTier1Week(1, inputs, assessment)
-      : buildTier23Week(1, inputs, assessment);
-  const w2 =
-    assessment.tier === 1
-      ? buildTier1Week(2, inputs, assessment)
-      : buildTier23Week(2, inputs, assessment);
-  const w3 =
-    assessment.tier === 1
-      ? buildTier1Week(3, inputs, assessment)
-      : buildTier23Week(3, inputs, assessment);
+  const w1 = buildModularWeek(1, inputs, assessment, domain);
+  const w2 = buildModularWeek(2, inputs, assessment, domain);
+  const w3 = buildModularWeek(3, inputs, assessment, domain);
 
   // Compute exact cap-check labels for W1-W3
   const baseSingle = Math.max(0.5, w1.longestSingleRunMi);
@@ -1833,28 +1618,15 @@ export function formatPlanForClipboard(
   assessment: AssessmentResult,
   plan: MesocyclePlan,
   selectedWeekNumber: 1 | 2 | 3 | 4 = 1,
-  viewMode: PlanViewMode = 'focused',
 ): string {
   const week =
     plan.weeks.find((w) => w.weekNumber === selectedWeekNumber) ?? plan.weeks[0];
 
-  const isFullProtocol = viewMode === 'full_protocol';
-
   const lines: string[] = [
-    isFullProtocol
-      ? 'AFSW IFT & DFT READINESS PLANNER — FULL PROTOCOL BRIEF'
-      : 'AFSW IFT & DFT READINESS PLANNER — TRAINING SUMMARY',
+    'AIR FORCE SPECIAL WARFARE IFT & DFT READINESS PLANNER — TRAINING SUMMARY',
     `Track: ${assessment.track.label} (${inputs.mode} Mode)`,
-    `Plan Level: ${assessment.tierLabel} (${plan.phase})`,
-    `View Mode: ${isFullProtocol ? 'Full Protocol (HR Zones, RPE/RIR, SWTW Warm-Ups & Guardrails)' : 'Focused (Track-Ready Daily Bullets)'}`,
+    `Plan Level: ${assessment.tierLabel} (${plan.effectiveTrainingDays} training days/wk)`,
   ];
-
-  if (isFullProtocol) {
-    lines.push(
-      `Tanaka HRmax: ${assessment.heartRate.hrMax} bpm | Week ${week.weekNumber} Run Volume: ${week.totalRunMiles} mi (${week.z2RunPct}% Z2 / ${week.z4RunPct}% Z4)`,
-      `Progression Guardrails: Single-Run ${week.singleRunCapCheck} | 2-Wk Volume ${week.twoWeekVolumeCapCheck}`,
-    );
-  }
 
   lines.push('', 'CURRENT SCORES VS. MINIMUMS:');
 
@@ -1872,33 +1644,11 @@ export function formatPlanForClipboard(
   lines.push('');
   lines.push(`WEEK ${week.weekNumber} PLAN (${week.theme.toUpperCase()}):`);
   for (const day of week.days) {
-    if (!isFullProtocol) {
-      lines.push(`${day.title}`);
-      for (const bullet of day.coachBullets) {
-        lines.push(`  • ${bullet}`);
-      }
-    } else {
-      const fp = day.fullProtocol;
-      lines.push(`${day.title} (~${day.estDurationMin} min)`);
-      lines.push(`  Intent: ${fp.sessionIntent}`);
-      lines.push(`  Energy System: ${fp.energySystem}`);
-      lines.push(`  HR Target: ${fp.hrZoneDetail}`);
-      lines.push(`  RPE / RIR: ${fp.rpeRirDetail}`);
-      if (day.category !== 'REST') {
-        lines.push(`  Prescribed Warm-Up: ${fp.swtwWarmupLabel}`);
-      }
-      for (const item of fp.protocolItems) {
-        lines.push(`  • ${item.label}: ${item.prescription} [${item.effortCue}]`);
-      }
-      if (day.category !== 'REST') {
-        lines.push(
-          '  Cool-Down / Regen: SWTW Post-Workout Static Stretches (0:30–1:00 each) & Soft-Tissue Checklist (Manual p. 10)',
-        );
-      }
-      for (const cue of fp.coachingCues) {
-        lines.push(`  Guardrail: ${cue}`);
-      }
-      lines.push('');
+    const meta =
+      day.category !== 'REST' ? ` (~${day.estDurationMin} min · ${day.hrZoneTarget})` : '';
+    lines.push(`${day.title}${meta}`);
+    for (const bullet of day.coachBullets) {
+      lines.push(`  • ${bullet}`);
     }
   }
 

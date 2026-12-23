@@ -15,24 +15,6 @@ export interface SwtwRegenItem {
   duration: string;
 }
 
-export interface SwtwHrRpeRow {
-  zone: string;
-  pctLabel: string;
-  minPct: number;
-  maxPct: number;
-  trainingEffect: string;
-  talkTest: string;
-  rpe: string;
-  swatchClass: string;
-}
-
-export interface SwtwRirRow {
-  rpe: string;
-  desiredEffort: string;
-  rir: string;
-  swatchClass: string;
-}
-
 export interface SwtwPerformancePlate {
   dayType: string;
   focus: string;
@@ -220,105 +202,6 @@ export const SWTW_AUXILIARY_SOFT_TISSUE: SwtwRegenItem[] = [
   { id: 'aux-tb-foot', name: 'Tennis Ball to Bottom of Foot', duration: '0:30-1:00' },
   { id: 'aux-tb-pec', name: 'Tennis Ball to Pec', duration: '0:30-1:00' },
   { id: 'aux-tb-post-shoulder', name: 'Tennis Ball to Posterior Shoulder', duration: '0:30-1:00' },
-];
-
-// =============================================================================
-// SECTION 3: SWTW HR / TALK TEST / RPE (p. 9) & RIR CHART (p. 10)
-// =============================================================================
-
-export const SWTW_HR_TALK_RPE_CHART: SwtwHrRpeRow[] = [
-  {
-    zone: 'Zone 5',
-    pctLabel: '90-100% MaxHR',
-    minPct: 0.9,
-    maxPct: 1.0,
-    trainingEffect: 'Maximum Effort',
-    talkTest: 'Cannot Talk; Out of Breath',
-    rpe: '9.5-10',
-    swatchClass: 'bg-red-600 text-white',
-  },
-  {
-    zone: 'Zone 4',
-    pctLabel: '80-90% MaxHR',
-    minPct: 0.8,
-    maxPct: 0.9,
-    trainingEffect: 'Anaerobic Threshold',
-    talkTest: '1-2 Words at a Time',
-    rpe: '8-9',
-    swatchClass: 'bg-amber-500 text-slate-950',
-  },
-  {
-    zone: 'Zone 3',
-    pctLabel: '70-80% MaxHR',
-    minPct: 0.7,
-    maxPct: 0.8,
-    trainingEffect: 'Aerobic Threshold',
-    talkTest: '1-2 Short Sentences',
-    rpe: '7-8',
-    swatchClass: 'bg-lime-500 text-slate-950',
-  },
-  {
-    zone: 'Zone 2',
-    pctLabel: '60-70% MaxHR',
-    minPct: 0.6,
-    maxPct: 0.7,
-    trainingEffect: 'Aerobic Capacity',
-    talkTest: 'Conversational Pace',
-    rpe: '5-6',
-    swatchClass: 'bg-sky-500 text-slate-950',
-  },
-  {
-    zone: 'Zone 1',
-    pctLabel: '50-60% MaxHR',
-    minPct: 0.5,
-    maxPct: 0.6,
-    trainingEffect: 'Warm Up',
-    talkTest: 'Normal Talking',
-    rpe: '4-5',
-    swatchClass: 'bg-slate-200 text-slate-950',
-  },
-];
-
-export const SWTW_RPE_GUIDANCE =
-  'The goal is NOT to achieve the highest RPE for every exercise or session, but to accumulate most of training in the 5-8 range and allow your body to adapt slowly over time. Completing all workouts above 8 RPE will increase your risk of injury and reduce your chances of success within the pipeline.';
-
-export const SWTW_RIR_CHART: SwtwRirRow[] = [
-  {
-    rpe: '9.5 - 10',
-    desiredEffort: 'Maximum Effort',
-    rir: '0',
-    swatchClass: 'bg-red-600 text-white',
-  },
-  {
-    rpe: '8 - 9',
-    desiredEffort: 'Very Hard Effort',
-    rir: '1-2',
-    swatchClass: 'bg-amber-500 text-slate-950',
-  },
-  {
-    rpe: '7 - 8',
-    desiredEffort: 'Hard Effort',
-    rir: '2-3',
-    swatchClass: 'bg-lime-500 text-slate-950',
-  },
-  {
-    rpe: '5 - 6',
-    desiredEffort: 'Moderate Effort',
-    rir: '4-5',
-    swatchClass: 'bg-sky-500 text-slate-950',
-  },
-  {
-    rpe: '4 - 5',
-    desiredEffort: 'Easy Effort',
-    rir: '6-8',
-    swatchClass: 'bg-slate-200 text-slate-950',
-  },
-  {
-    rpe: '1 - 3',
-    desiredEffort: 'No Effort',
-    rir: '10+',
-    swatchClass: 'bg-slate-700 text-slate-100',
-  },
 ];
 
 // =============================================================================
@@ -551,7 +434,7 @@ export const OFFICIAL_IFT_SEQUENCE_RULES: IftOfficialRule[] = [
     gradingStandards: [
       'Freestyle (front crawl), combat side stroke (CSS), or breaststroke permitted without swim aids (no fins, snorkels, or pull buoys; goggles/swimsuit allowed).',
       'Continuous swim in a 25m/50m pool; touch the wall on every turn without standing on the bottom or pulling on lane lines.',
-      'Cutoffs: 15:00 New Enlistee (9T5), 12:30 Standard Operator/Prior/Retrain & TACPO, 32:00 STO/CRO (1,500m).',
+      'Cutoffs: 12:30 minimum (10:00 competitive) for Enlisted Special Warfare (PJ/CCT/TACP/SR) & TACPO (500m); 32:00 minimum (28:00 competitive) for STO/CRO (1,500m).',
     ],
   },
 ];

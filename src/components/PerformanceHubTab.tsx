@@ -1,7 +1,5 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import {
-  Activity,
-  Download,
   Droplets,
   Flame,
   HeartPulse,
@@ -9,7 +7,6 @@ import {
   ShieldAlert,
   Timer,
   Trash2,
-  Upload,
   Utensils,
 } from 'lucide-react';
 import { formatSecondsToMMSS } from '../engine/rulesEngine';
@@ -20,7 +17,6 @@ import {
   SWTW_COOLDOWN_STRETCHES,
   SWTW_CRAWL_WARMUP,
   SWTW_FOOD_GROUPS,
-  SWTW_HR_TALK_RPE_CHART,
   SWTW_HYDRATION_CHART,
   SWTW_HYDRATION_GUIDELINES,
   SWTW_IN_PLACE_WARMUP,
@@ -28,8 +24,6 @@ import {
   SWTW_PERFORMANCE_PLATES,
   SWTW_POOR_SLEEP_CONSEQUENCES,
   SWTW_REGEN_GUIDANCE,
-  SWTW_RIR_CHART,
-  SWTW_RPE_GUIDANCE,
   SWTW_RUCK_TECHNIQUE,
   SWTW_RUNNING_WARMUP,
   SWTW_SLEEP_CHECKLIST,
@@ -43,8 +37,6 @@ import type { AarLogMap, AssessmentResult } from '../types/afsw';
 interface PerformanceHubTabProps {
   assessment: AssessmentResult;
   aarLogs: AarLogMap;
-  onExportJson: () => void;
-  onImportJsonFile: (file: File) => void;
   onClearAarLogs: () => void;
   onLaunchMockIftTimer: () => void;
   isStandalone: boolean;
@@ -52,14 +44,14 @@ interface PerformanceHubTabProps {
 }
 
 type HubSubTab =
-  | 'rpe_hr_rir'
   | 'warmup_mobility'
+  | 'pacing_splits'
   | 'fuel_hydration_sleep'
   | 'ruck_ift_rules';
 
 const SUB_TABS: { id: HubSubTab; label: string; shortLabel: string }[] = [
-  { id: 'rpe_hr_rir', label: 'RPE, HR & RIR', shortLabel: 'RPE & HR' },
   { id: 'warmup_mobility', label: 'Warm-Up & Mobility', shortLabel: 'Warm-Up' },
+  { id: 'pacing_splits', label: 'Pacing & Splits', shortLabel: 'Pacing' },
   {
     id: 'fuel_hydration_sleep',
     label: 'Fuel, Hydration & Sleep',
@@ -84,20 +76,16 @@ function hydrationToneClasses(tone: 'green' | 'amber' | 'red' | 'critical') {
 export function PerformanceHubTab({
   assessment,
   aarLogs,
-  onExportJson,
-  onImportJsonFile,
   onClearAarLogs,
   onLaunchMockIftTimer,
   isStandalone,
   onTriggerInstall,
 }: PerformanceHubTabProps) {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [subTab, setSubTab] = useState<HubSubTab>('rpe_hr_rir');
+  const [subTab, setSubTab] = useState<HubSubTab>('warmup_mobility');
   const [checkedSleep, setCheckedSleep] = useState<Record<number, boolean>>({});
 
   const {
     track,
-    heartRate,
     runSplits,
     swimSplits,
     pullUpTrack,
@@ -111,10 +99,10 @@ export function PerformanceHubTab({
     .sort((a, b) => a.dayId.localeCompare(b.dayId));
 
   const completedCount = loggedEntries.filter((e) => e.completed).length;
-  const rpeValues = loggedEntries.map((e) => e.rpe).filter((v): v is number => v !== null);
-  const avgRpe =
-    rpeValues.length > 0
-      ? (rpeValues.reduce((sum, v) => sum + v, 0) / rpeValues.length).toFixed(1)
+  const effortValues = loggedEntries.map((e) => e.rpe).filter((v): v is number => v !== null);
+  const avgEffort =
+    effortValues.length > 0
+      ? (effortValues.reduce((sum, v) => sum + v, 0) / effortValues.length).toFixed(1)
       : '—';
   const stopOnPainCount = loggedEntries.filter(
     (e) => e.painFlag === 'Stop-on-Pain Triggered',
@@ -136,7 +124,7 @@ export function PerformanceHubTab({
               Performance Hub &amp; SWTW Manual Reference
             </h1>
             <p className="text-sm text-slate-400">
-              Verbatim SWTW Pre-Accessions Manual references paired dynamically with your Tanaka HRmax ({heartRate.hrMax} bpm), splits, and local AAR logbook.
+              SWTW Pre-Accessions Manual warm-ups, stretches, fueling, ruck technique, official IFT rules, target splits, and your local AAR logbook.
             </p>
           </div>
 
@@ -149,36 +137,6 @@ export function PerformanceHubTab({
             >
               <Timer className="h-4 w-4 shrink-0" aria-hidden="true" />
               Launch Mock IFT Timer
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json,.json"
-              className="hidden"
-              aria-label="Import Plan JSON from Performance Hub"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) {
-                  onImportJsonFile(file);
-                  e.target.value = '';
-                }
-              }}
-            />
-            <button
-              type="button"
-              onClick={onExportJson}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-[#1A2332] px-3 text-xs font-semibold text-slate-200 transition-colors hover:border-sky-500/60 hover:text-white whitespace-nowrap"
-            >
-              <Download className="h-4 w-4 shrink-0 text-sky-400" aria-hidden="true" />
-              Export Plan (.json)
-            </button>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-[#1A2332] px-3 text-xs font-semibold text-slate-200 transition-colors hover:border-slate-500 whitespace-nowrap"
-            >
-              <Upload className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
-              Import Plan (.json)
             </button>
           </div>
         </div>
@@ -214,159 +172,16 @@ export function PerformanceHubTab({
       </section>
 
       {/* ===================================================================== */}
-      {/* SUB-TAB 1: RPE, HR & RIR                                              */}
+      {/* SUB-TAB 2: PACING & SPLITS                                            */}
       {/* ===================================================================== */}
-      {subTab === 'rpe_hr_rir' && (
-        <div className="space-y-6">
-          {/* SWTW Heart Rate / Talk Test / RPE Chart paired dynamically with Tanaka HRmax */}
-          <section className="rounded-xl border border-slate-800/90 bg-[#131A24] overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-4 border-b border-slate-800/90">
-              <div>
-                <div className="flex items-center gap-2">
-                  <Activity className="h-5 w-5 shrink-0 text-sky-400" aria-hidden="true" />
-                  <h2 className="font-display text-xl font-bold tracking-tight text-white">
-                    SWTW Heart Rate, Talk Test &amp; RPE Reference (Manual p. 9)
-                  </h2>
-                </div>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Paired dynamically with your Tanaka HRmax = round(208 − 0.7 × age)
-                </p>
-              </div>
-              <span className="font-mono text-base sm:text-lg font-bold text-sky-300 tabular-nums">
-                HRmax: {heartRate.hrMax} bpm
-              </span>
-            </div>
-
-            <div className="px-4 sm:px-6 py-3 border-b border-slate-800/80 bg-[#0D131C] text-xs text-slate-300 leading-relaxed">
-              {SWTW_RPE_GUIDANCE}
-            </div>
-
-            {/* Mobile Stacked Cards (< md) */}
-            <div className="divide-y divide-slate-800/80 md:hidden">
-              {SWTW_HR_TALK_RPE_CHART.map((row) => {
-                const minBpm = Math.round(heartRate.hrMax * row.minPct);
-                const maxBpm = Math.round(heartRate.hrMax * row.maxPct);
-                return (
-                  <div key={row.zone} className="p-4 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`inline-block rounded px-2 py-0.5 font-mono text-xs font-bold ${row.swatchClass}`}
-                      >
-                        {row.zone} ({row.pctLabel})
-                      </span>
-                      <span className="font-mono text-sm font-bold text-sky-300 tabular-nums">
-                        {minBpm}–{maxBpm} bpm
-                      </span>
-                    </div>
-                    <div className="flex items-baseline justify-between gap-2 text-xs">
-                      <span className="font-semibold text-white">{row.trainingEffect}</span>
-                      <span className="font-mono text-slate-300 tabular-nums">
-                        RPE {row.rpe}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-400">Talk Test: {row.talkTest}</p>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Desktop Table (>= md) */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-800/90 bg-[#0D131C] text-[11px] font-semibold text-slate-400">
-                    <th className="py-3 pl-6 pr-3">Heart Rate Zone</th>
-                    <th className="py-3 px-3">Computed Tanaka BPM</th>
-                    <th className="py-3 px-3">Desired Training Effect</th>
-                    <th className="py-3 px-3">Talk Test</th>
-                    <th className="py-3 pl-3 pr-6 text-right">Perceived Exertion (1–10)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/80 text-sm">
-                  {SWTW_HR_TALK_RPE_CHART.map((row) => {
-                    const minBpm = Math.round(heartRate.hrMax * row.minPct);
-                    const maxBpm = Math.round(heartRate.hrMax * row.maxPct);
-                    return (
-                      <tr key={row.zone}>
-                        <td className="py-3 pl-6 pr-3 whitespace-nowrap">
-                          <span
-                            className={`inline-block rounded px-2 py-0.5 font-mono text-xs font-bold ${row.swatchClass}`}
-                          >
-                            {row.zone}
-                          </span>
-                          <span className="ml-2 font-mono text-xs text-slate-400 tabular-nums">
-                            {row.pctLabel}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 font-mono font-semibold text-sky-300 tabular-nums whitespace-nowrap">
-                          {minBpm}–{maxBpm} bpm
-                        </td>
-                        <td className="py-3 px-3 font-medium text-white">
-                          {row.trainingEffect}
-                        </td>
-                        <td className="py-3 px-3 text-xs text-slate-300">
-                          {row.talkTest}
-                        </td>
-                        <td className="py-3 pl-3 pr-6 text-right font-mono font-bold text-white tabular-nums whitespace-nowrap">
-                          RPE {row.rpe}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          {/* Repetition in Reserve (RIR) Chart (p. 10) */}
-          <section className="rounded-xl border border-slate-800/90 bg-[#131A24] overflow-hidden">
-            <div className="px-4 sm:px-6 py-4 border-b border-slate-800/90">
-              <h2 className="font-display text-xl font-bold tracking-tight text-white">
-                Repetition in Reserve (RIR) Physical Training Chart (Manual p. 10)
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                RIR measures how many additional strict-form reps could have been completed at that weight or difficulty. Keep most strength sets in the 5–8 RPE (2–5 RIR) range.
-              </p>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-800/90 bg-[#0D131C] text-[11px] font-semibold text-slate-400">
-                    <th className="py-3 pl-4 sm:pl-6 pr-3">Perceived Exertion (RPE; 1–10)</th>
-                    <th className="py-3 px-3">Desired Effort</th>
-                    <th className="py-3 pl-3 pr-4 sm:pr-6 text-right">Reps in Reserve (RIR)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/80 text-sm">
-                  {SWTW_RIR_CHART.map((row) => (
-                    <tr key={row.rpe}>
-                      <td className="py-3 pl-4 sm:pl-6 pr-3 whitespace-nowrap">
-                        <span
-                          className={`inline-block rounded px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums ${row.swatchClass}`}
-                        >
-                          RPE {row.rpe}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-slate-200 font-medium">
-                        {row.desiredEffort}
-                      </td>
-                      <td className="py-3 pl-3 pr-4 sm:pr-6 text-right font-mono font-bold text-white tabular-nums whitespace-nowrap">
-                        {row.rir} RIR
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          {/* Polarized Run Splits + Conditional Swim Splits */}
+      {subTab === 'pacing_splits' && (
+        <div data-testid="hub-pacing-splits-panel" className="space-y-6">
+          {/* Run Splits + Conditional Swim Splits */}
           <div className={`grid grid-cols-1 gap-6 ${swimSplits ? 'lg:grid-cols-2' : ''}`}>
             <section className="rounded-xl border border-slate-800/90 bg-[#131A24] p-4 sm:p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-display text-xl font-bold tracking-tight text-white">
-                  Polarized Run Pacing Splits
+                  Run Pacing Splits
                 </h2>
                 <span className="font-mono text-xs text-slate-400 tabular-nums">
                   Based on {runSplits.runDistanceMiles}-mi ({formatSecondsToMMSS(runSplits.currentRunSec)})
@@ -387,19 +202,19 @@ export function PerformanceHubTab({
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-2.5">
-                  <span className="text-slate-300">400m Interval Target (Z4)</span>
+                  <span className="text-slate-300">400m Interval Target (Hard / Test Pace)</span>
                   <span className="font-mono font-semibold text-amber-300 tabular-nums">
                     {formatSecondsToMMSS(runSplits.interval400MinSec)} – {formatSecondsToMMSS(runSplits.interval400MaxSec)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-2.5">
-                  <span className="text-slate-300">800m Interval Target (Z4)</span>
+                  <span className="text-slate-300">800m Interval Target (Hard / Test Pace)</span>
                   <span className="font-mono font-semibold text-amber-300 tabular-nums">
                     {formatSecondsToMMSS(runSplits.interval800MinSec)} – {formatSecondsToMMSS(runSplits.interval800MaxSec)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-2.5">
-                  <span className="text-slate-300">Zone 2 Easy Aerobic Pace (80% Vol)</span>
+                  <span className="text-slate-300">Easy Pace (can hold a conversation)</span>
                   <span className="font-mono font-semibold text-emerald-300 tabular-nums">
                     {formatSecondsToMMSS(runSplits.z2EasyMinSecPerMi)} – {formatSecondsToMMSS(runSplits.z2EasyMaxSecPerMi)} / mi
                   </span>
@@ -1075,7 +890,7 @@ export function PerformanceHubTab({
               After Action Report (AAR) Logbook
             </h2>
             <p className="text-xs text-slate-400 font-mono tabular-nums">
-              {completedCount}/28 sessions completed · Avg RPE {avgRpe} · {stopOnPainCount} stop-on-pain flags
+              {completedCount}/28 sessions completed · Avg Effort {avgEffort} · {stopOnPainCount} stop-on-pain flags
             </p>
           </div>
           {loggedEntries.length > 0 && (
@@ -1092,7 +907,7 @@ export function PerformanceHubTab({
 
         {loggedEntries.length === 0 ? (
           <div className="px-4 sm:px-6 py-8 text-center text-sm text-slate-400">
-            No sessions logged yet. Open <span className="text-white font-medium">3. 4-Week Plan</span> and record RPE, pain screen status, and split notes directly inside any day card.
+            No sessions logged yet. Open <span className="text-white font-medium">3. 4-Week Plan</span> and record effort, pain screen status, and split notes directly inside any day card.
           </div>
         ) : (
           <div className="divide-y divide-slate-800/80">
@@ -1118,7 +933,7 @@ export function PerformanceHubTab({
                       <>
                         <span aria-hidden="true">·</span>
                         <span className="font-mono text-slate-300 tabular-nums">
-                          RPE {entry.rpe}/10
+                          Effort {entry.rpe}/10
                         </span>
                       </>
                     )}

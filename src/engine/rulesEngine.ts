@@ -221,9 +221,9 @@ export function evaluatePullUpTrack(pullups: number): PullUpPrescription {
     return {
       code: 'DENSITY_4_10',
       title: '4–10 Reps: Submaximal Density Ladders',
-      summary: 'Accumulate high-quality strict reps with 1–2 RIR to eliminate form breakdown.',
+      summary: 'Accumulate high-quality strict reps, leaving 1–2 reps in the tank to eliminate form breakdown.',
       weeklyStructure: [
-        'Submaximal density ladders: 3–4 rounds of 1-2-3 building to 1-2-3-4 (leave 1–2 RIR)',
+        'Submaximal density ladders: 3–4 rounds of 1-2-3 building to 1-2-3-4 (leave 1–2 reps in the tank)',
         'Strict dead-hang pause at bottom + chin clearly over bar (no kipping)',
         '2x/wk strict pulling exposure plus horizontal rowing balance',
       ],
@@ -648,7 +648,7 @@ export function evaluateAssessment(inputs: CandidateInputs): AssessmentResult {
       title: 'Age 25–34 Hard-Session Spacing',
       directives: [
         'Maintain >= 48 hours between hard track intervals / plyometric sessions.',
-        'Keep Z2 aerobic base runs strictly conversational within Z2 BPM ceiling.',
+        'Keep easy aerobic base runs strictly at an easy conversational pace.',
       ],
     });
   }
@@ -679,7 +679,7 @@ export function evaluateAssessment(inputs: CandidateInputs): AssessmentResult {
         : 'High BMI + Elevated Adiposity Impact Cap',
       directives: [
         'Cap running at 2–3 non-consecutive days/week using structured run-walk progression.',
-        'Substitute remaining aerobic volume with bike, elliptical, or swim dosed by Z2 HR / Talk Test.',
+        'Substitute remaining aerobic volume with bike, elliptical, or swim at an easy conversational pace.',
         'Gate rucking OFF until BMI/WHtR and impact tolerance clear remediation thresholds.',
         `Moderate deficit only: maintain Energy Availability >= 30–32 kcal/kg FFM/d and ~2.2 g/kg FFM protein (~${Math.round(biometrics.estimatedFfmKg * 2.2)} g/day).`,
       ],
@@ -734,7 +734,7 @@ export function evaluateAssessment(inputs: CandidateInputs): AssessmentResult {
         severity: 'critical',
         title: 'Zero Pool Access — Dry-Land Swim Prep & Pool Acquisition Required',
         directives: [
-          'Substitute pool slots with dry-land shoulder/thoracic + ankle plantarflexion mobility and Zone 2 aerobic conditioning.',
+          'Substitute pool slots with dry-land shoulder/thoracic + ankle plantarflexion mobility and easy conversational cardio.',
           'Complete the Pool-Access Checklist (YMCA, municipal lap pool, university rec pass, or base aquatic center) immediately to clear water events.',
           'Shallow Water Blackout Safety Rule: NEVER train breath-holds or underwater swims alone and NEVER hyperventilate.',
         ],
@@ -811,7 +811,7 @@ export function evaluateAssessment(inputs: CandidateInputs): AssessmentResult {
 
   const scheduleCapNote =
     capReasons.length > 0
-      ? `Requested ${inputs.weeklyDays} days/wk automatically capped to ${effectiveWeeklyDays} intensive training days/wk (${capReasons.join('; ')}); remaining days converted to genuine Zone 1 Active Recovery / Rest.`
+      ? `Requested ${inputs.weeklyDays} days/wk automatically capped to ${effectiveWeeklyDays} intensive training days/wk (${capReasons.join('; ')}); remaining days converted to genuine Active Recovery / Rest.`
       : noConsecutiveRunDays
         ? `Non-consecutive run/impact spacing enforced (max ${maxWeeklyRunDays} run days/wk).`
         : null;
@@ -855,7 +855,7 @@ export function evaluateAssessment(inputs: CandidateInputs): AssessmentResult {
       energyTarget: `Performance Maintenance (~40–45 kcal/kg FFM/d; ~${Math.round(ffm * 42)} kcal EA)`,
       proteinTarget: `${Math.round(ffm * 1.9)}–${Math.round(ffm * 2.2)} g/day (~2.0 g/kg FFM)`,
       notes: [
-        'Match carbohydrate intake to session intensity (higher on track/swim/ruck days, moderate on Z1 recovery days).',
+        'Match carbohydrate intake to session intensity (higher on track/swim/ruck days, moderate on light recovery days).',
       ],
     };
   }

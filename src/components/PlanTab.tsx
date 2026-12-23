@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import {
-  Activity,
   AlertTriangle,
   Briefcase,
   Check,
@@ -9,14 +8,11 @@ import {
   Copy,
   Flag,
   Flame,
-  Gauge,
-  HeartPulse,
   Printer,
   Share2,
   ShieldAlert,
   Target,
   Timer,
-  Zap,
 } from 'lucide-react';
 import { formatPlanForClipboard } from '../engine/planGenerator';
 import { copyTextSafe } from '../utils/clipboard';
@@ -33,7 +29,6 @@ import type {
   CandidateInputs,
   DayPlan,
   MesocyclePlan,
-  PlanViewMode,
 } from '../types/afsw';
 
 interface PlanTabProps {
@@ -44,8 +39,6 @@ interface PlanTabProps {
   plan: MesocyclePlan;
   aarLogs: AarLogMap;
   travelModeByDay: Record<string, boolean>;
-  planViewMode: PlanViewMode;
-  onChangePlanViewMode: (mode: PlanViewMode) => void;
   onToggleTravelMode: (dayId: string) => void;
   onUpdateAar: (dayId: string, patch: Partial<AarEntry>) => void;
   onCopyResultsForRecruiter: () => Promise<boolean>;
@@ -102,11 +95,11 @@ function InlineAarBox({
 
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
         <div className="sm:col-span-3">
-          <label htmlFor={`rpe-${day.id}`} className="sr-only">
-            Session Effort (RPE) for {day.dayLabel}
+          <label htmlFor={`effort-${day.id}`} className="sr-only">
+            Session Effort for {day.dayLabel}
           </label>
           <select
-            id={`rpe-${day.id}`}
+            id={`effort-${day.id}`}
             value={aar.rpe ?? ''}
             onChange={(e) =>
               onUpdateAar({
@@ -174,7 +167,6 @@ function DayCard({
   day,
   travelMode,
   aar,
-  planViewMode,
   onToggleTravel,
   onUpdateAar,
   onLaunchMockIftTimer,
@@ -182,21 +174,15 @@ function DayCard({
   day: DayPlan;
   travelMode: boolean;
   aar: AarEntry;
-  planViewMode: PlanViewMode;
   onToggleTravel: () => void;
   onUpdateAar: (patch: Partial<AarEntry>) => void;
   onLaunchMockIftTimer: () => void;
 }) {
-  const isFullProtocol = planViewMode === 'full_protocol';
   const showSwbBanner = day.hasSwimBlock || day.isDryLandSwimSubstitute;
   const isMockIftDay = day.id === 'w4-d5' || day.category === 'MOCK_IFT';
   const usingBodyweight =
     travelMode && Boolean(day.bodyweightBullets && day.bodyweightBullets.length > 0);
   const bullets = usingBodyweight ? day.bodyweightBullets! : day.coachBullets;
-  const protocolItems =
-    usingBodyweight && day.fullProtocol.bodyweightProtocolItems
-      ? day.fullProtocol.bodyweightProtocolItems
-      : day.fullProtocol.protocolItems;
 
   return (
     <article
@@ -209,9 +195,9 @@ function DayCard({
             : 'border-slate-800/90'
       }`}
     >
-      {/* Day Header — Title + Optional Travel Toggle + Mark Done */}
+      {/* Day Header — Title + Duration/Effort + Optional Travel Toggle + Mark Done */}
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between px-4 sm:px-5 py-3.5 border-b border-slate-800/80 bg-[#0F1620]">
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 space-y-0.5">
           <div className="flex items-center gap-2.5 min-w-0">
             {day.category === 'MOCK_IFT' && (
               <Flag className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
@@ -220,11 +206,9 @@ function DayCard({
               {day.title}
             </h3>
           </div>
-
-          {isFullProtocol && (
-            <p className="text-xs font-mono text-sky-300/90 tabular-nums">
+          {day.category !== 'REST' && (
+            <p className="text-xs text-slate-400">
               ~{day.estDurationMin} min · {day.hrZoneTarget}
-              {day.runMiles > 0 ? ` · ${day.runMiles} mi run` : ''}
             </p>
           )}
         </div>
@@ -274,9 +258,9 @@ function DayCard({
         </div>
       </div>
 
-      {/* Body Content */}
+      {/* Body Content — Single Clean Track-Ready Bulleted View */}
       <div className="p-4 sm:p-5 space-y-4">
-        {/* Non-bypassable Red Shallow Water Blackout Banner pinned above EVERY swim workout in BOTH modes */}
+        {/* Non-bypassable Red Shallow Water Blackout Banner pinned above EVERY swim workout */}
         {showSwbBanner && <SwbSafetyBanner compact />}
 
         {usingBodyweight && (
@@ -285,138 +269,27 @@ function DayCard({
           </p>
         )}
 
-        {!isFullProtocol ? (
-          /* ================= FOCUSED MODE ================= */
-          <>
-            <ul className="space-y-2.5 text-sm leading-relaxed">
-              {bullets.map((bullet, idx) => (
-                <li key={idx} className="flex items-start gap-2.5">
-                  <span
-                    aria-hidden="true"
-                    className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400"
-                  />
-                  <span className="min-w-0">{renderCoachBullet(bullet)}</span>
-                </li>
-              ))}
-            </ul>
+        <ul className="space-y-2.5 text-sm leading-relaxed">
+          {bullets.map((bullet, idx) => (
+            <li key={idx} className="flex items-start gap-2.5">
+              <span
+                aria-hidden="true"
+                className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400"
+              />
+              <span className="min-w-0">{renderCoachBullet(bullet)}</span>
+            </li>
+          ))}
+        </ul>
 
-            {day.safetyReminders.length > 0 && (
-              <div className="rounded-lg border border-amber-500/25 bg-amber-950/25 px-3 py-2 text-xs text-amber-200/95 space-y-1">
-                {day.safetyReminders.map((rem, idx) => (
-                  <p key={idx}>{rem}</p>
-                ))}
-              </div>
-            )}
-          </>
-        ) : (
-          /* ================= FULL PROTOCOL MODE ================= */
-          <div data-testid={`full-protocol-panel-${day.id}`} className="space-y-4">
-            {/* Session Intent, Energy System, Tanaka HR Zone/BPM, RPE & RIR Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 rounded-lg border border-slate-800 bg-[#0D131C] p-3.5">
-              <div className="space-y-1">
-                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-400">
-                  <Target className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  Session Intent
-                </p>
-                <p className="text-xs text-slate-200 leading-relaxed">
-                  {day.fullProtocol.sessionIntent}
-                </p>
-              </div>
-
-              <div className="space-y-1">
-                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-400">
-                  <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  Energy-System Focus
-                </p>
-                <p className="text-xs text-slate-200 leading-relaxed">
-                  {day.fullProtocol.energySystem}
-                </p>
-              </div>
-
-              <div className="space-y-1 pt-2 border-t border-slate-800/80">
-                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-rose-400">
-                  <HeartPulse className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  Tanaka HR Zone &amp; BPM
-                </p>
-                <p className="font-mono text-xs text-slate-100 leading-relaxed tabular-nums">
-                  {day.fullProtocol.hrZoneDetail}
-                </p>
-              </div>
-
-              <div className="space-y-1 pt-2 border-t border-slate-800/80">
-                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
-                  <Gauge className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  RPE &amp; Reps in Reserve (RIR)
-                </p>
-                <p className="font-mono text-xs text-slate-100 leading-relaxed tabular-nums">
-                  {day.fullProtocol.rpeRirDetail}
-                </p>
-              </div>
-            </div>
-
-            {/* Detailed Set-by-Set Prescription with Explicit HR / RPE / RIR Targets */}
-            <div className="space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Main Training Protocol &amp; Effort Targets
-              </p>
-              <div className="space-y-2">
-                {protocolItems.map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="rounded-lg border border-slate-800/90 bg-[#0F1620] p-3 space-y-1.5"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1.5">
-                      <h4 className="text-sm font-semibold text-white">{item.label}</h4>
-                      <span className="font-mono text-[11px] font-semibold text-sky-300 tabular-nums">
-                        {item.effortCue}
-                      </span>
-                    </div>
-                    <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-                      {item.prescription}
-                    </p>
-                    {item.notes && (
-                      <p className="text-xs text-slate-400 leading-relaxed">
-                        Cue: {item.notes}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Active Biometric, Demographic & Progression Coaching Cues */}
-            {(day.fullProtocol.coachingCues.length > 0 || day.safetyReminders.length > 0) && (
-              <div className="rounded-lg border border-amber-500/35 bg-amber-950/25 p-3.5 space-y-2">
-                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                  <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  Active Biometric, Demographic &amp; Progression Guardrails
-                </p>
-                <ul className="space-y-1.5 text-xs text-amber-100/95 leading-relaxed">
-                  {day.fullProtocol.coachingCues.map((cue, idx) => (
-                    <li key={`cue-${idx}`} className="flex items-start gap-2">
-                      <span
-                        aria-hidden="true"
-                        className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
-                      />
-                      <span>{cue}</span>
-                    </li>
-                  ))}
-                  {day.safetyReminders.map((rem, idx) => (
-                    <li key={`rem-${idx}`} className="flex items-start gap-2">
-                      <span
-                        aria-hidden="true"
-                        className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
-                      />
-                      <span>{rem}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+        {day.safetyReminders.length > 0 && (
+          <div className="rounded-lg border border-amber-500/25 bg-amber-950/25 px-3 py-2 text-xs text-amber-200/95 space-y-1">
+            {day.safetyReminders.map((rem, idx) => (
+              <p key={idx}>{rem}</p>
+            ))}
           </div>
         )}
 
-        {/* Persistent Inline AAR Log Box in BOTH Modes */}
+        {/* Persistent Inline AAR Log Box */}
         <InlineAarBox day={day} aar={aar} onUpdateAar={onUpdateAar} />
       </div>
     </article>
@@ -431,8 +304,6 @@ export function PlanTab({
   plan,
   aarLogs,
   travelModeByDay,
-  planViewMode,
-  onChangePlanViewMode,
   onToggleTravelMode,
   onUpdateAar,
   onCopyResultsForRecruiter,
@@ -444,8 +315,6 @@ export function PlanTab({
 
   const week = plan.weeks.find((w) => w.weekNumber === selectedWeek) ?? plan.weeks[0];
   const completedThisWeek = week.days.filter((d) => aarLogs[d.id]?.completed).length;
-  const isFullProtocol = planViewMode === 'full_protocol';
-  const z2Zone = assessment.heartRate.zones[1];
   const taper = evaluateAutoTaper(nextIftDate, shipDate);
 
   const tierShort =
@@ -456,13 +325,7 @@ export function PlanTab({
         : 'Tier 3 · Pre-Ship Pipeline';
 
   const handleCopyPlan = async () => {
-    const summaryText = formatPlanForClipboard(
-      inputs,
-      assessment,
-      plan,
-      selectedWeek,
-      planViewMode,
-    );
+    const summaryText = formatPlanForClipboard(inputs, assessment, plan, selectedWeek);
     const ok = await copyTextSafe(summaryText);
     setCopyStatus(ok ? 'copied' : 'error');
     window.setTimeout(() => {
@@ -505,80 +368,6 @@ export function PlanTab({
           </section>
         )}
 
-        {/* Prominent Persistent Segmented View Toggle at Top of 4-Week Plan Tab */}
-        <section
-          aria-label="Training Plan View Mode"
-          className="rounded-xl border border-slate-800/90 bg-[#131A24] p-4 sm:p-5 space-y-3"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="space-y-0.5">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-sky-400">
-                Plan Detail View
-              </p>
-              <p className="text-xs text-slate-400">
-                Both modes execute the exact same training progression and safety rules.
-              </p>
-            </div>
-
-            <div
-              data-testid="plan-view-toggle"
-              role="group"
-              aria-label="Select 4-Week Plan View"
-              className="grid grid-cols-2 gap-1 rounded-lg border border-slate-700/90 bg-[#0B0F15] p-1 w-full sm:w-auto sm:min-w-[290px]"
-            >
-              <button
-                type="button"
-                data-testid="view-mode-focused"
-                aria-pressed={!isFullProtocol}
-                onClick={() => onChangePlanViewMode('focused')}
-                className={`min-h-[44px] rounded-md px-3.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
-                  !isFullProtocol
-                    ? 'bg-sky-600 text-white shadow-sm'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                Focused
-              </button>
-              <button
-                type="button"
-                data-testid="view-mode-full-protocol"
-                aria-pressed={isFullProtocol}
-                onClick={() => onChangePlanViewMode('full_protocol')}
-                className={`min-h-[44px] rounded-md px-3.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
-                  isFullProtocol
-                    ? 'bg-sky-600 text-white shadow-sm'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                Full Protocol
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 border-t border-slate-800/80 pt-3 text-xs">
-            <p
-              className={`leading-relaxed transition-colors ${
-                !isFullProtocol ? 'text-slate-200' : 'text-slate-500'
-              }`}
-            >
-              <span className={!isFullProtocol ? 'font-semibold text-sky-300' : 'font-semibold text-slate-400'}>
-                Focused
-              </span>{' '}
-              — Clean, track-ready daily bullets with exact reps and target paces.
-            </p>
-            <p
-              className={`leading-relaxed transition-colors ${
-                isFullProtocol ? 'text-slate-200' : 'text-slate-500'
-              }`}
-            >
-              <span className={isFullProtocol ? 'font-semibold text-sky-300' : 'font-semibold text-slate-400'}>
-                Full Protocol
-              </span>{' '}
-              — Complete human-performance breakdown with HR zones, RPE/RIR targets, and progression guardrails.
-            </p>
-          </div>
-        </section>
-
         {/* Top Priority Right Now Callout */}
         <section
           data-testid="top-priority-callout"
@@ -606,7 +395,7 @@ export function PlanTab({
               </h1>
               <p className="text-xs sm:text-sm text-slate-400">
                 {tierShort} · {assessment.track.shortLabel} ({inputs.mode} Mode) ·{' '}
-                {completedThisWeek}/7 days done in Week {week.weekNumber}
+                {plan.effectiveTrainingDays} days/wk · {completedThisWeek}/7 days done in Week {week.weekNumber}
               </p>
             </div>
 
@@ -719,56 +508,6 @@ export function PlanTab({
             </div>
           )}
 
-          {/* Full Protocol Progression Guardrails & Physiology Strip */}
-          {isFullProtocol && (
-            <div
-              data-testid="full-protocol-guardrails"
-              className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 border-t border-slate-800/80 pt-3.5"
-            >
-              <div className="rounded-lg border border-slate-800 bg-[#0D131C] p-3 space-y-0.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Polarized Run Volume
-                </p>
-                <p className="font-mono text-sm font-bold text-white tabular-nums">
-                  {week.totalRunMiles} mi
-                </p>
-                <p className="font-mono text-[11px] text-sky-300 tabular-nums">
-                  {week.z2RunPct}% Z2 / {week.z4RunPct}% Z4
-                </p>
-              </div>
-
-              <div className="rounded-lg border border-slate-800 bg-[#0D131C] p-3 space-y-0.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Tanaka HRmax
-                </p>
-                <p className="font-mono text-sm font-bold text-white tabular-nums">
-                  {assessment.heartRate.hrMax} bpm
-                </p>
-                <p className="font-mono text-[11px] text-emerald-300 tabular-nums">
-                  Z2 Easy: {z2Zone.minBpm}–{z2Zone.maxBpm} bpm
-                </p>
-              </div>
-
-              <div className="rounded-lg border border-slate-800 bg-[#0D131C] p-3 space-y-0.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Single-Run Cap (30d)
-                </p>
-                <p className="font-mono text-xs font-semibold text-emerald-300 leading-snug tabular-nums">
-                  {week.singleRunCapCheck}
-                </p>
-              </div>
-
-              <div className="rounded-lg border border-slate-800 bg-[#0D131C] p-3 space-y-0.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  2-Week Volume Cap
-                </p>
-                <p className="font-mono text-xs font-semibold text-emerald-300 leading-snug tabular-nums">
-                  {week.twoWeekVolumeCapCheck}
-                </p>
-              </div>
-            </div>
-          )}
-
           {/* Selected Week Plain-English Summary */}
           {week.isDeload ? (
             <div
@@ -778,21 +517,11 @@ export function PlanTab({
               {week.focusSummary}
             </div>
           ) : (
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-t border-slate-800/80 pt-3 text-xs text-slate-300">
+            <div className="border-t border-slate-800/80 pt-3 text-xs text-slate-300">
               <p>
                 <span className="font-semibold text-white">Week {week.weekNumber}:</span>{' '}
                 {week.theme}
               </p>
-              {!isFullProtocol ? (
-                <p className="text-slate-400">
-                  Switch to <span className="text-sky-300 font-medium">Full Protocol</span> above for HR zones, RPE/RIR &amp; progression guardrails.
-                </p>
-              ) : (
-                <p className="inline-flex items-center gap-1.5 text-sky-300 font-medium">
-                  <Activity className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  Full Protocol Active — HR Zones, RPE/RIR &amp; Guardrails Inline
-                </p>
-              )}
             </div>
           )}
         </section>
@@ -818,7 +547,6 @@ export function PlanTab({
               day={day}
               travelMode={Boolean(travelModeByDay[day.id])}
               aar={aarLogs[day.id] ?? DEFAULT_AAR(day.id)}
-              planViewMode={planViewMode}
               onToggleTravel={() => onToggleTravelMode(day.id)}
               onUpdateAar={(patch) => onUpdateAar(day.id, patch)}
               onLaunchMockIftTimer={onLaunchMockIftTimer}
@@ -827,7 +555,7 @@ export function PlanTab({
         </div>
       </div>
 
-      {/* Print-Only Full 4-Week Sheet (synced dynamically to Focused or Full Protocol view) */}
+      {/* Print-Only Full 4-Week Track-Ready Sheet */}
       <div className="hidden print:block space-y-5">
         {taper.iftTaperActive && (
           <div className="rounded border-2 border-amber-700 p-2.5 text-xs font-bold">
@@ -840,14 +568,9 @@ export function PlanTab({
           </div>
         )}
         <div className="rounded border-2 border-slate-900 p-3 space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-[10px] font-bold uppercase tracking-wider">
-              Top Priority Right Now
-            </p>
-            <p className="text-[10px] font-mono font-bold uppercase">
-              Print Mode: {isFullProtocol ? 'Full Protocol' : 'Focused'}
-            </p>
-          </div>
+          <p className="text-[10px] font-bold uppercase tracking-wider">
+            Top Priority Right Now
+          </p>
           <p className="text-sm font-bold">{plan.topPriorityTitle}</p>
           <p className="text-xs leading-snug">{plan.topPriorityMessage}</p>
         </div>
@@ -862,11 +585,6 @@ export function PlanTab({
                 Week {wk.weekNumber}: {wk.theme}
               </h2>
               <p className="text-xs">{wk.focusSummary}</p>
-              {isFullProtocol && (
-                <p className="text-[10px] font-mono">
-                  Tanaka HRmax: {assessment.heartRate.hrMax} bpm · Run Volume: {wk.totalRunMiles} mi ({wk.z2RunPct}% Z2 / {wk.z4RunPct}% Z4) · Single-Run: {wk.singleRunCapCheck} · 2-Wk Cap: {wk.twoWeekVolumeCapCheck}
-                </p>
-              )}
             </div>
 
             <div className="space-y-2.5">
@@ -877,10 +595,6 @@ export function PlanTab({
                   travelMode && day.bodyweightBullets && day.bodyweightBullets.length > 0
                     ? day.bodyweightBullets
                     : day.coachBullets;
-                const protocolItems =
-                  travelMode && day.fullProtocol.bodyweightProtocolItems
-                    ? day.fullProtocol.bodyweightProtocolItems
-                    : day.fullProtocol.protocolItems;
 
                 return (
                   <article
@@ -892,7 +606,7 @@ export function PlanTab({
                         {day.title}
                         {travelMode && day.bodyweightBullets ? ' (Bodyweight Travel Mode)' : ''}
                       </h3>
-                      {isFullProtocol && (
+                      {day.category !== 'REST' && (
                         <span className="text-[10px] font-mono">
                           ~{day.estDurationMin} min · {day.hrZoneTarget}
                         </span>
@@ -901,47 +615,11 @@ export function PlanTab({
 
                     {showSwbBanner && <SwbSafetyBanner compact />}
 
-                    {!isFullProtocol ? (
-                      <ul className="space-y-1 text-[11px] leading-snug">
-                        {bullets.map((b, idx) => (
-                          <li key={idx}>• {b}</li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <div className="space-y-1.5 text-[10px] leading-snug">
-                        <p>
-                          <strong>Intent:</strong> {day.fullProtocol.sessionIntent}{' '}
-                          <strong>Energy System:</strong> {day.fullProtocol.energySystem}
-                        </p>
-                        <p className="font-mono">
-                          <strong>HR Target:</strong> {day.fullProtocol.hrZoneDetail} |{' '}
-                          <strong>RPE/RIR:</strong> {day.fullProtocol.rpeRirDetail}
-                        </p>
-                        {day.category !== 'REST' && (
-                          <p>
-                            <strong>Prescribed Warm-Up:</strong> {day.fullProtocol.swtwWarmupLabel}
-                          </p>
-                        )}
-                        <ul className="space-y-0.5">
-                          {protocolItems.map((item, idx) => (
-                            <li key={idx}>
-                              • <strong>{item.label}:</strong> {item.prescription}{' '}
-                              <span className="font-mono">[{item.effortCue}]</span>
-                            </li>
-                          ))}
-                        </ul>
-                        {day.category !== 'REST' && (
-                          <p>
-                            <strong>Cool-Down / Regen:</strong> SWTW Post-Workout Static Stretches (0:30–1:00 each) &amp; Soft-Tissue Checklist (Manual p. 10)
-                          </p>
-                        )}
-                        {day.fullProtocol.coachingCues.length > 0 && (
-                          <p>
-                            <strong>Guardrails:</strong> {day.fullProtocol.coachingCues.join(' ')}
-                          </p>
-                        )}
-                      </div>
-                    )}
+                    <ul className="space-y-1 text-[11px] leading-snug">
+                      {bullets.map((b, idx) => (
+                        <li key={idx}>• {b}</li>
+                      ))}
+                    </ul>
                   </article>
                 );
               })}
