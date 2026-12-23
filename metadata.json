@@ -1,0 +1,6 @@
+{
+  "name": "AFSW IFT & DFT Readiness Planner",
+  "description": "100% client-side, zero-PII Air Force Special Warfare Initial Fitness Test (IFT) and Developmental Fitness Test (DFT) readiness assessment, gap analysis, and 4-week periodized training planner.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

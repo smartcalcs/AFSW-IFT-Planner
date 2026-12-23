@@ -1,0 +1,140 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #0b0f15;
+    color: #f1f5f9;
+    color-scheme: dark;
+  }
+
+  h1,
+  h2,
+  .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media print {
+  @page {
+    margin: 0.5in;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    color-scheme: light !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    font-size: 11px !important;
+    line-height: 1.4 !important;
+  }
+
+  * {
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  .print-shell {
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding-bottom: 0 !important;
+  }
+
+  .print-header-emblem {
+    background: #000000 !important;
+    color: #ffffff !important;
+    border-radius: 6px !important;
+    padding: 10px 14px !important;
+    margin-bottom: 14px !important;
+  }
+
+  .print-surface,
+  section,
+  article {
+    background: #ffffff !important;
+    color: #000000 !important;
+    border-color: #cbd5e1 !important;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  p,
+  li,
+  td,
+  th,
+  span,
+  a {
+    color: #000000 !important;
+  }
+
+  .print-header-emblem h1,
+  .print-header-emblem p,
+  .print-header-emblem span {
+    color: #ffffff !important;
+  }
+
+  /* Preserve high-visibility Shallow Water Blackout safety banner in print */
+  [data-testid="swb-safety-banner"] {
+    background: #fef2f2 !important;
+    border: 2px solid #b91c1c !important;
+    color: #7f1d1d !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  [data-testid="swb-safety-banner"] p,
+  [data-testid="swb-safety-banner"] svg {
+    color: #991b1b !important;
+  }
+
+  table {
+    border-collapse: collapse !important;
+    width: 100% !important;
+  }
+
+  th,
+  td {
+    border-bottom: 1px solid #cbd5e1 !important;
+    background: transparent !important;
+  }
+
+  thead tr {
+    background: #f1f5f9 !important;
+  }
+
+  .print-week-break {
+    break-before: page !important;
+    page-break-before: always !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .print-footer {
+    background: #ffffff !important;
+    border-top: 1px solid #94a3b8 !important;
+    color: #1e293b !important;
+    margin-top: 16px !important;
+    padding-top: 12px !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}
