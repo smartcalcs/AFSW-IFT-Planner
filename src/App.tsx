@@ -476,8 +476,8 @@ export default function App() {
         </div>
       )}
 
-      {/* Always-visible AFSC Cutoffs, Event Grading Rules, Shallow Water Safety & FAQ */}
-      <StandardsFaqSection />
+      {/* AFSC Cutoffs, Event Grading Rules, Shallow Water Safety & FAQ (Tab 4: Performance Hub only) */}
+      {activeTab === 'hub' && <StandardsFaqSection />}
 
       {/* Persistent Support & Compliance Footer (visible on all tabs and printed plans) */}
       <ComplianceFooter />
