@@ -516,3 +516,106 @@ test('Blank fresh-visit inputs generate a valid 4-week plan without NaN values',
     }
   }
 });
+
+test('Equipment Access (Bodyweight, Bar+DBs, Full Gym) differentiates accessory/strength blocks while keeping standards, pool=0 swaps, and taper intact', () => {
+  const baseInputs: CandidateInputs = {
+    track: 'enlisted_operator',
+    mode: 'IFT',
+    pullups: 10,
+    situps: 62,
+    pushups: 56,
+    runTime: '10:05',
+    swimTime: '11:40',
+    uwStatus: 'Pass',
+    age: 23,
+    sex: 'M',
+    heightFt: 5,
+    heightIn: 10,
+    weightLbs: 175,
+    waistIn: 31,
+    weeklyDays: 6,
+    equipment: 'Bodyweight',
+    poolDays: 2,
+    impactLevel: 'Moderate',
+    impactYears: '1-2',
+    priorInjury12m: false,
+    dftTargets: { ...DEFAULT_DFT_TARGETS },
+  };
+
+  const bwInputs: CandidateInputs = { ...baseInputs, equipment: 'Bodyweight' };
+  const barInputs: CandidateInputs = { ...baseInputs, equipment: 'Bar+DBs' };
+  const gymInputs: CandidateInputs = { ...baseInputs, equipment: 'Full Gym' };
+
+  const bwAssessment = evaluateAssessment(bwInputs);
+  const barAssessment = evaluateAssessment(barInputs);
+  const gymAssessment = evaluateAssessment(gymInputs);
+
+  // IFT standards, tier, and phase remain completely unchanged across equipment modes
+  assert.equal(bwAssessment.tier, barAssessment.tier);
+  assert.equal(barAssessment.tier, gymAssessment.tier);
+  assert.equal(bwAssessment.phase, gymAssessment.phase);
+
+  const bwPlan = generateMesocyclePlan(bwInputs, bwAssessment);
+  const barPlan = generateMesocyclePlan(barInputs, barAssessment);
+  const gymPlan = generateMesocyclePlan(gymInputs, gymAssessment);
+
+  assert.equal(bwPlan.equipment, 'Bodyweight');
+  assert.equal(barPlan.equipment, 'Bar+DBs');
+  assert.equal(gymPlan.equipment, 'Full Gym');
+
+  const weekText = (plan: ReturnType<typeof generateMesocyclePlan>) =>
+    plan.weeks[0].days.map((d) => d.coachBullets.join(' ')).join('\n');
+
+  const bwText = weekText(bwPlan);
+  const barText = weekText(barPlan);
+  const gymText = weekText(gymPlan);
+
+  // Distinct programming across all 3 equipment tiers
+  assert.notEqual(bwText, barText);
+  assert.notEqual(barText, gymText);
+  assert.notEqual(bwText, gymText);
+
+  // Bodyweight: strict bar/ring reps, inverted/towel rows, air squats/lunges/planks/burpees; no gym machines/barbells/DBs
+  assert.match(bwText, /bar\/ring/i);
+  assert.match(bwText, /inverted or towel rows/i);
+  assert.match(bwText, /20 air squats/i);
+  assert.doesNotMatch(bwText, /lat pulldown|leg press|sled push|goblet|dumbbell|barbell/i);
+
+  // Bar+DBs: barbell/DB rows, goblet squats/RDLs, loaded DB carries; core push-ups/sit-ups intact; no cable/lat pulldown/leg press/sled
+  assert.match(barText, /bent-over barbell or dumbbell rows/i);
+  assert.match(barText, /goblet squats or barbell\/DB RDLs/i);
+  assert.match(barText, /DB farmer carries/i);
+  assert.match(barText, /Push-Ups:/i);
+  assert.match(barText, /Sit-Ups:/i);
+  assert.doesNotMatch(barText, /lat pulldown|leg press|sled push|cable row/i);
+
+  // Full Gym: lat pulldowns/chest-supported rows, leg press/RDLs, sled push, ergs; core push-ups/sit-ups intact
+  assert.match(gymText, /chest-supported rows or wide-grip lat pulldowns/i);
+  assert.match(gymText, /leg press or rack barbell RDLs/i);
+  assert.match(gymText, /sled push/i);
+  assert.match(gymText, /SkiErg|rower|row\/ski erg/i);
+  assert.match(gymText, /Push-Ups:/i);
+  assert.match(gymText, /Sit-Ups:/i);
+
+  // Clipboard includes Equipment Access line for each tier
+  assert.match(formatPlanForClipboard(bwInputs, bwAssessment, bwPlan, 1), /Equipment Access: Bodyweight/);
+  assert.match(formatPlanForClipboard(barInputs, barAssessment, barPlan, 1), /Equipment Access: Bar\+DBs/);
+  assert.match(formatPlanForClipboard(gymInputs, gymAssessment, gymPlan, 1), /Equipment Access: Full Gym/);
+
+  // Pool Access = 0 strictly keeps dry-land/bike/mobility substitutions across all 3 equipment tiers
+  for (const equipment of ['Bodyweight', 'Bar+DBs', 'Full Gym'] as const) {
+    const noPoolInputs: CandidateInputs = { ...baseInputs, equipment, poolDays: 0 };
+    const noPoolPlan = generateMesocyclePlan(noPoolInputs, evaluateAssessment(noPoolInputs));
+    const dryDays = noPoolPlan.weeks[0].days.filter((d) => d.isDryLandSwimSubstitute);
+    assert.equal(dryDays.length, 2, `Expected 2 dry-land swim substitute days for ${equipment} with 0 pool days`);
+    assert.equal(
+      noPoolPlan.weeks[0].days.filter((d) => d.hasSwimBlock).length,
+      0,
+      `Expected 0 pool swim blocks for ${equipment} with 0 pool days`,
+    );
+    assert.match(
+      dryDays.map((d) => d.coachBullets.join(' ')).join(' '),
+      /0 Pool Days/i,
+    );
+  }
+});

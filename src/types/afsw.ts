@@ -306,6 +306,7 @@ export interface WeekPlan {
 
 export interface MesocyclePlan {
   generatedForTrack: TrackId;
+  equipment: EquipmentLevel;
   tier: ReadinessTier;
   phase: PhaseCode;
   requestedDays: WeeklyDays;

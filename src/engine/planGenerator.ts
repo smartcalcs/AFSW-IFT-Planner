@@ -150,12 +150,28 @@ function buildWeakPointFinisherBullet(
   lowImpactProtected: boolean,
   isPoolDay: boolean,
 ): string {
+  const eq = inputs.equipment;
   switch (bottleneck) {
     case 'pullups':
       if (inputs.pullups < 4) {
-        return 'Weak-Point Finisher (10 min – Pull-Ups): Every 90s for 6 rounds — 2 slow 5-second dead-hang negatives + 15s chin-over-bar hold (or 6 slow inverted rows)';
+        if (eq === 'Bodyweight') {
+          return 'Weak-Point Finisher (10 min – Pull-Ups): Every 90s for 6 rounds — 2 slow 5-second bar/ring negatives + 8 slow inverted or towel rows';
+        }
+        if (eq === 'Bar+DBs') {
+          return 'Weak-Point Finisher (10 min – Pull-Ups): Every 90s for 6 rounds — 2 slow 5-second dead-hang negatives + 8 heavy one-arm dumbbell rows/side';
+        }
+        return 'Weak-Point Finisher (10 min – Pull-Ups): Every 90s for 6 rounds — 2 assisted pull-up machine or 5-second negatives + 10 wide-grip lat pulldowns';
       }
-      return `Weak-Point Finisher (10 min – Pull-Ups): 10-min EMOM — ${clamp(Math.round(inputs.pullups * 0.35), 2, 4)} crisp dead-hang pull-ups at the top of every minute (strict chin-over-bar, full lockout; switch to 5s negatives if form slips)`;
+      {
+        const emomReps = clamp(Math.round(inputs.pullups * 0.35), 2, 4);
+        if (eq === 'Bodyweight') {
+          return `Weak-Point Finisher (10 min – Pull-Ups): 10-min EMOM — ${emomReps} crisp dead-hang bar/ring pull-ups at the top of every minute (switch to slow negatives or towel rows if form slips)`;
+        }
+        if (eq === 'Bar+DBs') {
+          return `Weak-Point Finisher (10 min – Pull-Ups): 10-min EMOM — ${emomReps} crisp dead-hang pull-ups at the top of every minute + 30s heavy DB farmer hold on the final round`;
+        }
+        return `Weak-Point Finisher (10 min – Pull-Ups): 10-min EMOM — ${emomReps} crisp dead-hang pull-ups at the top of every minute (switch to straight-arm cable pulldowns if form slips)`;
+      }
 
     case 'pushups': {
       const reps = clamp(Math.round(inputs.pushups * 0.3), 10, 18);
@@ -167,14 +183,26 @@ function buildWeakPointFinisherBullet(
 
     case 'run':
       if (lowImpactProtected) {
-        return 'Weak-Point Finisher (10 min – Run Engine): 5 × (1 min brisk high-cadence bike or elliptical surge + 1 min easy spin) + 2 min calf and ankle mobility';
+        if (eq === 'Bodyweight') {
+          return 'Weak-Point Finisher (10 min – Run Engine): 5 × (1 min brisk high-cadence step-ups or marching + 1 min easy walk) + 2 min calf and ankle mobility';
+        }
+        if (eq === 'Bar+DBs') {
+          return 'Weak-Point Finisher (10 min – Run Engine): 5 × (1 min brisk bike/step-ups or light DB marches + 1 min easy recovery) + 2 min calf and ankle mobility';
+        }
+        return 'Weak-Point Finisher (10 min – Run Engine): 5 × (1 min brisk Assault bike, SkiErg, or rower surge + 1 min easy spin) + 2 min calf and ankle mobility';
       }
       return 'Weak-Point Finisher (10 min – Run Speed): 6 × 100m crisp form strides (tall posture, fast cadence, walk-back recovery) + 2 min ankle/calf mobility';
 
     case 'swim':
     case 'uw':
       if (domain.swimLevel === 'no_pool') {
-        return 'Weak-Point Finisher (10 min – Swim Prep): 4 rounds — 30s overhead streamline wall hold, 15 band/towel straight-arm pull-downs, and 25 flutter kicks';
+        if (eq === 'Bodyweight') {
+          return 'Weak-Point Finisher (10 min – Swim Prep): 4 rounds — 30s overhead streamline wall hold, 15 towel pull-downs, and 25 flutter kicks';
+        }
+        if (eq === 'Bar+DBs') {
+          return 'Weak-Point Finisher (10 min – Swim Prep): 4 rounds — 30s overhead streamline wall hold, 12 light DB pullovers, and 25 flutter kicks';
+        }
+        return 'Weak-Point Finisher (10 min – Swim Prep): 4 rounds — 30s overhead streamline wall hold, 15 straight-arm cable pulldowns, and 25 flutter kicks';
       }
       if (isPoolDay) {
         return 'Weak-Point Finisher (10 min – Swim & Water): 4 × 50m streamlined kick & glide drills (smooth 2-beat CSS kick) + 4 × 25m relaxed rhythmic exhales (lifeguard/buddy required)';
@@ -394,7 +422,9 @@ function buildModularWeek(
   const easyPaceMin = formatSecondsToMMSS(runSplits.z2EasyMinSecPerMi);
   const easyPaceMax = formatSecondsToMMSS(runSplits.z2EasyMaxSecPerMi);
 
-  // --- Modular Pull-Up Prescriptions (independent of run/swim) ---
+  // --- Modular Pull-Up Prescriptions (differentiated by Equipment Access) ---
+  const eq = inputs.equipment;
+  const negReps = weekNumber === 3 ? 4 : 3;
   const strictSetReps = clamp(
     Math.round(inputs.pullups * (domain.pullUpLevel === 'foundation' ? 0.45 : 0.5)) +
       (weekNumber === 3 ? 1 : 0),
@@ -404,40 +434,57 @@ function buildModularWeek(
   const weightedReps = weekNumber === 1 ? 4 : 5;
 
   const pullSessionA =
-    domain.pullUpLevel === 'foundation_low'
-      ? weekNumber === 3
-        ? 'Pull-Ups: 5 × 4 slow negatives (5s lower) or band-assisted strict pull-ups (90s rest)'
-        : 'Pull-Ups: 5 × 3 slow negatives (5s lower) or band-assisted strict pull-ups (90s rest)'
-      : isWeightedReady
-        ? `Pull-Ups: 5 × ${weightedReps} weighted pull-ups (+10–25 lb belt or vest, 2 min rest)`
+    eq === 'Bodyweight'
+      ? domain.pullUpLevel === 'foundation_low'
+        ? `Pull-Ups: 5 × ${negReps} slow 5s bar/ring dead-hang negatives + 3 × 8–10 inverted or towel rows (90s rest)`
         : domain.pullUpLevel === 'foundation'
-          ? `Pull-Ups: 5 × ${clamp(strictSetReps, 3, 5)} strict dead-hang reps (90s rest)`
-          : `Pull-Ups: 5 × ${strictSetReps} strict dead-hang reps + 2 slow 5-second negatives on the final set (2 min rest)`;
+          ? `Pull-Ups: 5 × ${clamp(strictSetReps, 3, 5)} strict dead-hang bar/ring reps + 3 × 10 inverted or towel rows (90s rest)`
+          : `Pull-Ups: 5 × ${strictSetReps} strict dead-hang bar/ring reps + 2 slow 5s negatives on final set + 3 × 12 inverted or towel rows (2 min rest)`
+      : eq === 'Bar+DBs'
+        ? domain.pullUpLevel === 'foundation_low'
+          ? `Pull-Ups & DB Pull: 5 × ${negReps} slow 5s negatives or band-assisted pull-ups + 3 × 10 one-arm dumbbell rows/side (90s rest)`
+          : isWeightedReady
+            ? `Pull-Ups & BB/DB Rows: 5 × ${weightedReps} weighted pull-ups (+10–25 lb dumbbell or belt, 2 min rest) + 3 × 8–10 bent-over barbell or DB rows`
+            : domain.pullUpLevel === 'foundation'
+              ? `Pull-Ups & DB Pull: 5 × ${clamp(strictSetReps, 3, 5)} strict dead-hang reps + 3 × 10 bent-over barbell or dumbbell rows (90s rest)`
+              : `Pull-Ups & BB/DB Rows: 5 × ${strictSetReps} strict dead-hang reps + 3 × 10 bent-over barbell or dumbbell rows (2 min rest)`
+        : domain.pullUpLevel === 'foundation_low'
+          ? `Pull-Ups & Cable Pull: 5 × ${negReps} assisted pull-up machine or slow 5s negatives + 3 × 10–12 wide-grip lat pulldowns & chest-supported rows (90s rest)`
+          : isWeightedReady
+            ? `Pull-Ups & Cable/Rack Pull: 5 × ${weightedReps} weighted pull-ups (+10–25 lb dip belt, 2 min rest) + 3 × 8–10 chest-supported rows or heavy lat pulldowns`
+            : domain.pullUpLevel === 'foundation'
+              ? `Pull-Ups & Cable Pull: 5 × ${clamp(strictSetReps, 3, 5)} strict dead-hang reps + 3 × 10 lat pulldowns or seated cable rows (90s rest)`
+              : `Pull-Ups & Cable Pull: 5 × ${strictSetReps} strict dead-hang reps + 3 × 10 chest-supported rows or wide-grip lat pulldowns (2 min rest)`;
 
   const pullSessionABodyweight =
     domain.pullUpLevel === 'foundation_low'
-      ? 'Pull-Ups (No Gym): 5 × 4 park/doorway-bar slow negatives (5s lower) or slow inverted rows'
-      : `Pull-Ups (No Gym): 5 × ${strictSetReps} strict dead-hang reps with a slow 3-second lower (90s rest)`;
+      ? 'Pull-Ups (No Gym): 5 × 4 slow 5s bar/ring negatives + 3 × 10 inverted or towel rows'
+      : `Pull-Ups (No Gym): 5 × ${strictSetReps} strict dead-hang bar/ring reps with a slow 3-second lower + 3 × 10 inverted or towel rows (90s rest)`;
 
+  const pyramidRungs = inputs.pullups >= 6 ? '1-2-3-4-3-2-1' : '1-2-3-2-1';
   const pullSessionB =
     domain.pullUpLevel === 'foundation_low'
-      ? 'Pull-Ups: 5 sets of 4 band-assisted strict pull-ups + 3 slow 5-second negatives (90s rest)'
+      ? eq === 'Bodyweight'
+        ? 'Pull-Ups: 5 × 4 slow 5s bar/ring negatives + 3 × 10 inverted or towel rows (90s rest)'
+        : eq === 'Bar+DBs'
+          ? 'Pull-Ups & DB Pull: 5 × 4 band-assisted strict pull-ups + 3 × 10 one-arm dumbbell rows/side (90s rest)'
+          : 'Pull-Ups & Cable Pull: 5 × 4 assisted pull-up machine reps + 3 × 12 lat pulldowns & cable rows (90s rest)'
       : domain.pullUpLevel === 'foundation'
-        ? inputs.pullups >= 6
-          ? 'Pull-Up Pyramid: 2 full rounds of 1-2-3-4-3-2-1 strict dead-hang reps (45–60s rest between rungs, 2 min rest between rounds)'
-          : 'Pull-Up Pyramid: 2 full rounds of 1-2-3-2-1 strict dead-hang reps (45–60s rest between rungs, 2 min rest between rounds)'
+        ? eq === 'Bodyweight'
+          ? `Pull-Up Pyramid: 2 full rounds of ${pyramidRungs} strict dead-hang bar/ring reps (45–60s rest between rungs, 2 min rest between rounds) + 3 × 10 inverted or towel rows`
+          : eq === 'Bar+DBs'
+            ? `Pull-Up Pyramid & DB Pull: 2 full rounds of ${pyramidRungs} strict dead-hang reps (45–60s rest between rungs, 2 min rest between rounds) + 3 × 10 dumbbell rows/side`
+            : `Pull-Up Pyramid & Cable Pull: 2 full rounds of ${pyramidRungs} strict dead-hang reps (45–60s rest between rungs, 2 min rest between rounds) + 3 × 10 cable or chest-supported rows`
         : pullSessionA;
 
   const pullSessionBBodyweight =
     domain.pullUpLevel === 'foundation_low'
-      ? 'Pull-Ups (No Gym): 5 × 6 slow doorway/table inverted rows + 3 slow 5-second negatives'
+      ? 'Pull-Ups (No Gym): 5 × 6 slow doorway/table inverted or towel rows + 3 slow 5-second negatives'
       : domain.pullUpLevel === 'foundation'
-        ? inputs.pullups >= 6
-          ? 'Pull-Up Pyramid (No Gym): 2 full rounds of 1-2-3-4-3-2-1 strict reps on park bar or 5 × 10 slow inverted rows'
-          : 'Pull-Up Pyramid (No Gym): 2 full rounds of 1-2-3-2-1 strict reps on park bar or 5 × 10 slow inverted rows'
+        ? `Pull-Up Pyramid (No Gym): 2 full rounds of ${pyramidRungs} strict bar/ring reps or 5 × 10 slow inverted/towel rows`
         : pullSessionABodyweight;
 
-  // --- Modular Push-Up & Sit-Up Prescriptions ---
+  // --- Modular Push-Up & Sit-Up Prescriptions (core IFT test events intact across all equipment) ---
   const pushEmomReps =
     domain.calisthenicsLevel === 'foundation'
       ? clamp(Math.round(inputs.pushups * 0.18), 4, 10) + (weekNumber === 3 ? 1 : 0)
@@ -465,10 +512,23 @@ function buildModularWeek(
       ? 'Sit-Ups: 2 × 1-minute max strict reps (2 min rest between sets)'
       : 'Sit-Ups: 2 × 2-minute max strict reps (3 min rest between sets)';
 
-  // --- Modular Lower-Body & Core Conditioning Blocks ---
-  const lowerCoreBlock = inputs.priorInjury12m
-    ? 'Lower-Body & Core Block (3 rounds, 60s rest): 10 slow single-leg split squats/leg, 1-min plank, 25 four-count flutter kicks, and 15 step-back burpees (or 20 min easy bike)'
-    : 'Lower-Body & Core Block (3 rounds, 60s rest): 20 air squats/lunges, 1-min plank, 25 four-count flutter kicks, and 15 burpees (or 20 min easy bike/jog)';
+  // --- Modular Lower-Body & Core Conditioning Blocks (differentiated by Equipment Access) ---
+  const lowerCoreBlock =
+    eq === 'Bodyweight'
+      ? inputs.priorInjury12m
+        ? 'Lower-Body & Core Block (3 rounds, 60s rest): 10 slow single-leg split squats/leg, 1-min plank, 25 four-count flutter kicks, and 15 step-back burpees'
+        : 'Lower-Body & Core Block (3 rounds, 60s rest): 20 air squats, 15 lunges/leg, 1-min plank, 25 four-count flutter kicks, and 15 burpees'
+      : eq === 'Bar+DBs'
+        ? inputs.priorInjury12m
+          ? 'Bar/DB Lower-Body & Core Block (3 rounds, 60s rest): 10/leg DB split squats, 10 controlled DB/BB RDLs, 1-min plank, and 2 × 40m heavy DB farmer carries'
+          : 'Bar/DB Lower-Body & Core Block (3 rounds, 60s rest): 12 goblet squats or barbell/DB RDLs, 10/leg DB lunges, 1-min plank, 25 four-count flutter kicks, and 40m heavy DB farmer carries'
+        : inputs.priorInjury12m
+          ? 'Full Gym Lower-Body & Core Block (3 rounds, 60s rest): 10/leg single-leg leg press or split squats, 10 barbell/trap-bar RDLs, 1-min plank, and 25m sled push (or 15 min easy Assault bike/rower)'
+          : 'Full Gym Lower-Body & Core Block (3 rounds, 60s rest): 12 leg press or rack barbell RDLs, 25m heavy sled push/loaded carry, 1-min plank, 25 four-count flutter kicks, and 15 burpees (or 15 min easy row/ski erg)';
+
+  const lowerCoreBodyweight = inputs.priorInjury12m
+    ? 'Lower-Body & Core Block (3 rounds, 60s rest): 10 slow single-leg split squats/leg, 1-min plank, 25 four-count flutter kicks, and 15 step-back burpees'
+    : 'Lower-Body & Core Block (3 rounds, 60s rest): 20 air squats, 15 lunges/leg, 1-min plank, 25 four-count flutter kicks, and 15 burpees';
 
   const thuCoreLegFinisher =
     'Core & Leg Finisher (3 rounds, 60s rest): 1-min plank, 20 four-count flutter kicks, and 15 lunges per leg';
@@ -590,13 +650,29 @@ function buildModularWeek(
             'Cool-Down: 100m easy swim + 5 min shoulder/lat mobility',
           ]
         : domain.swimLevel === 'no_pool'
-          ? [
-              `Easy Cardio (0 Pool Days): ${30 + (weekNumber - 1) * 5} min easy stationary bike or elliptical (can hold a conversation)`,
-              'Swim-Prep Mobility: 10 min shoulder wall slides, overhead streamline holds, and ankle stretches',
-              'Action Step: Call a local YMCA, city lap pool, or rec center this week to lock in 2 pool sessions/week',
-            ]
+          ? eq === 'Bodyweight'
+            ? [
+                `Easy Cardio (0 Pool Days): ${30 + (weekNumber - 1) * 5} min brisk incline walk or easy bike (can hold a conversation)`,
+                'Swim-Prep Mobility: 10 min shoulder wall slides, overhead streamline holds, towel pull-downs, and ankle stretches',
+                'Action Step: Call a local YMCA, city lap pool, or rec center this week to lock in 2 pool sessions/week',
+              ]
+            : eq === 'Bar+DBs'
+              ? [
+                  `Easy Cardio (0 Pool Days): ${30 + (weekNumber - 1) * 5} min easy stationary bike, brisk incline walk, or light DB step-ups (can hold a conversation)`,
+                  'Swim-Prep Mobility & Pulls: 3 × 12 light DB pullovers + 10 min shoulder wall slides, overhead streamline holds, and ankle stretches',
+                  'Action Step: Call a local YMCA, city lap pool, or rec center this week to lock in 2 pool sessions/week',
+                ]
+              : [
+                  `Easy Cardio (0 Pool Days): ${30 + (weekNumber - 1) * 5} min easy rower, SkiErg, Assault bike, or stationary bike (can hold a conversation)`,
+                  'Swim-Prep Cable & Mobility: 3 × 12 straight-arm cable pulldowns + 10 min shoulder wall slides, overhead streamline holds, and ankle stretches',
+                  'Action Step: Call a local YMCA, city lap pool, or rec center this week to lock in 2 pool sessions/week',
+                ]
           : [
-              `Easy Cardio: ${30 + (weekNumber - 1) * 5} min easy stationary bike, elliptical, or brisk incline walk (can hold a conversation)`,
+              eq === 'Full Gym'
+                ? `Easy Cardio: ${30 + (weekNumber - 1) * 5} min easy rower, SkiErg, Assault bike, or elliptical (can hold a conversation)`
+                : eq === 'Bar+DBs'
+                  ? `Easy Cardio: ${30 + (weekNumber - 1) * 5} min easy stationary bike, brisk incline walk, or light carry intervals (can hold a conversation)`
+                  : `Easy Cardio: ${30 + (weekNumber - 1) * 5} min brisk incline walk or easy bike (can hold a conversation)`,
               lowerCoreBlock,
               'Mobility: 10 min hip flexor stretches, ankle circles, and thoracic spine rotations',
             ];
@@ -615,10 +691,20 @@ function buildModularWeek(
             'Cool-Down: 100m easy no-fin swim + 5 min ankle and calf stretching',
           ]
         : domain.swimLevel === 'no_pool'
-          ? [
-              'Dry-Land Swim Prep: 15 min shoulder circles, streamline wall holds, and ankle mobility',
-              'Steady Cardio (0 Pool Days): 30 min steady bike, rower, or brisk incline walk',
-            ]
+          ? eq === 'Full Gym'
+            ? [
+                'Dry-Land Swim Prep: 3 × 12 straight-arm cable pulldowns + 10 min shoulder circles, streamline wall holds, and ankle mobility',
+                'Steady Cardio (0 Pool Days): 30 min steady rower, SkiErg, Assault bike, or incline walk',
+              ]
+            : eq === 'Bar+DBs'
+              ? [
+                  'Dry-Land Swim Prep: 3 × 12 light DB pullovers + 10 min shoulder circles, streamline wall holds, and ankle mobility',
+                  'Steady Cardio (0 Pool Days): 30 min steady bike, brisk incline walk, or loaded carry intervals',
+                ]
+              : [
+                  'Dry-Land Swim Prep: 15 min shoulder circles, streamline wall holds, towel pull-downs, and ankle mobility',
+                  'Steady Cardio (0 Pool Days): 30 min steady brisk incline walk or easy bike',
+                ]
           : [];
 
   // Weak-Point Finisher bullets (pool-day vs dry-land variants)
@@ -717,7 +803,7 @@ function buildModularWeek(
       : [
           pullSessionBBodyweight,
           pushSessionB,
-          lowerCoreBlock,
+          lowerCoreBodyweight,
           'Steady Cardio: 25 min brisk incline walk or easy bike',
           dryWeakFinisher,
         ];
@@ -859,7 +945,7 @@ function buildModularWeek(
     pushSessionA,
     situpSessionA,
     speedRunBullet,
-    ...(bottleneckIsWater ? [lowerCoreBlock] : [dryWeakFinisher]),
+    ...(bottleneckIsWater ? [lowerCoreBodyweight] : [dryWeakFinisher]),
   ];
 
   days.push({
@@ -939,8 +1025,14 @@ function buildModularWeek(
   // WEDNESDAY — Active in 6-day plan ONLY; Rest & Recovery in 4-day and 5-day plans
   if (activeDays === 6) {
     const wedFlushBullet = lowImpactProtected
-      ? `Easy Low-Impact Flush: ${20 + (weekNumber - 1) * 3} min easy stationary bike or elliptical (can hold a conversation — protects joints)`
-      : 'Easy Aerobic Flush: 20 min easy bike, elliptical, or relaxed conversational walk/jog to keep legs loose for Thursday';
+      ? eq === 'Full Gym'
+        ? `Easy Low-Impact Flush: ${20 + (weekNumber - 1) * 3} min easy rower, SkiErg, Assault bike, or elliptical (can hold a conversation — protects joints)`
+        : `Easy Low-Impact Flush: ${20 + (weekNumber - 1) * 3} min easy stationary bike or brisk incline walk (can hold a conversation — protects joints)`
+      : eq === 'Full Gym'
+        ? 'Easy Aerobic Flush: 20 min easy rower, SkiErg, or Assault bike to keep legs loose for Thursday'
+        : eq === 'Bar+DBs'
+          ? 'Easy Aerobic Flush: 20 min easy bike, brisk incline walk, or light DB farmer carry intervals to stay loose for Thursday'
+          : 'Easy Aerobic Flush: 20 min brisk incline walk or relaxed conversational walk/jog to keep legs loose for Thursday';
 
     const wedBullets = [
       pullSessionA,
@@ -949,7 +1041,7 @@ function buildModularWeek(
     ];
     const wedBodyweight = [
       pullSessionABodyweight,
-      lowerCoreBlock,
+      lowerCoreBodyweight,
       'Easy Aerobic Flush: 20 min brisk walk or easy bike + hip mobility',
     ];
 
@@ -1040,22 +1132,43 @@ function buildModularWeek(
   // FRIDAY — Active in 5 & 6-day plans; Rest & Recovery in 4-day plan (Swim Day 2 moves to Sat combo in 4-day)
   if (activeDays >= 5) {
     const friNonWaterRunMiles = !hasWater && !lowImpactProtected ? 2.5 : 0;
+    const friCircuitText =
+      eq === 'Bodyweight'
+        ? '3-round leg/core circuit (20 lunges, 20 air squats, 1-min plank, 25 flutter kicks, 15 burpees)'
+        : eq === 'Bar+DBs'
+          ? '3-round leg/core circuit (12 goblet squats or DB RDLs, 10/leg DB lunges, 40m heavy DB farmer carries, 1-min plank, 25 flutter kicks)'
+          : '3-round leg/core circuit (12 leg press or rack barbell RDLs, 25m sled push, 1-min plank, 25 flutter kicks, 15 burpees)';
+    const friGripFinisher =
+      eq === 'Bodyweight'
+        ? 'Grip & Core Finisher: 3 rounds of 45s dead-hang from bar/towel + 20 slow hanging knee raises'
+        : eq === 'Bar+DBs'
+          ? 'Loaded Carry & Grip Finisher: 3 rounds of 40m heavy DB farmer carries + 45s dead-hang from bar'
+          : 'Erg & Grip Finisher: 10 min steady SkiErg or rower + 3 × 45s dead-hang holds';
+
     const friNonWaterBullets = lowImpactProtected
       ? [
           pullSessionA,
-          'Leg & Core Conditioning Circuit (3 rounds, 60s rest): 20 walking lunges, 20 air squats, 1-min plank, 25 four-count flutter kicks, and 15 burpees',
-          'Steady Low-Impact Finish: 20 min steady bike, rower, or brisk incline walk + 3 × 45s dead-hang grip holds',
+          `Leg & Core Conditioning Circuit: ${friCircuitText}`,
+          eq === 'Full Gym'
+            ? 'Steady Low-Impact Finish: 20 min steady Assault bike, rower, or SkiErg + 3 × 45s dead-hang grip holds'
+            : eq === 'Bar+DBs'
+              ? 'Steady Low-Impact Finish: 20 min steady bike or brisk incline walk + 3 × 40m heavy DB farmer carries'
+              : 'Steady Low-Impact Finish: 20 min brisk incline walk or easy bike + 3 × 45s dead-hang grip holds',
           dryWeakFinisher,
         ]
       : [
           pullSessionA,
-          `Steady Run or Conditioning Circuit: 25-min steady run (~${tempoPaceMin}–${tempoPaceMax}/mi, tough but controlled) OR 3-round leg/core circuit (20 lunges, 20 air squats, 1-min plank, 25 flutter kicks, 15 burpees)`,
-          'Grip & Core Finisher: 3 rounds of 45s dead-hang from bar + 20 slow hanging knee raises',
+          `Steady Run or Conditioning Circuit: 25-min steady run (~${tempoPaceMin}–${tempoPaceMax}/mi, tough but controlled) OR ${friCircuitText}`,
+          friGripFinisher,
           dryWeakFinisher,
         ];
     const friNonWaterBodyweight = [
       pullSessionABodyweight,
-      ...friNonWaterBullets.slice(1),
+      lowImpactProtected
+        ? 'Leg & Core Conditioning Circuit (3 rounds, 60s rest): 20 walking lunges, 20 air squats, 1-min plank, 25 four-count flutter kicks, and 15 burpees'
+        : `Steady Run or Conditioning Circuit: 25-min steady run (~${tempoPaceMin}–${tempoPaceMax}/mi, tough but controlled) OR 3-round leg/core circuit (20 lunges, 20 air squats, 1-min plank, 25 flutter kicks, 15 burpees)`,
+      'Grip & Core Finisher: 3 rounds of 45s dead-hang from bar/towel + 20 slow hanging knee raises',
+      dryWeakFinisher,
     ];
 
     const friWaterBullets = [
@@ -1131,7 +1244,7 @@ function buildModularWeek(
         : [
             pullSessionA,
             longRunOrRuckBullets[0],
-            'Leg & Core Conditioning Circuit (3 rounds, 60s rest): 20 air squats/lunges, 1-min plank, 25 four-count flutter kicks, and 15 burpees',
+            lowerCoreBlock,
             longRunOrRuckBullets[2],
           ]
       : longRunOrRuckBullets;
@@ -1148,7 +1261,7 @@ function buildModularWeek(
         : [
             pullSessionABodyweight,
             longRunOrRuckBullets[0],
-            'Leg & Core Conditioning Circuit (3 rounds, 60s rest): 20 air squats/lunges, 1-min plank, 25 four-count flutter kicks, and 15 burpees',
+            lowerCoreBodyweight,
             longRunOrRuckBullets[2],
           ]
       : undefined;
@@ -1602,6 +1715,7 @@ export function generateMesocyclePlan(
 
   return {
     generatedForTrack: inputs.track,
+    equipment: inputs.equipment,
     tier: assessment.tier,
     phase: assessment.phase,
     requestedDays: inputs.weeklyDays,
@@ -1626,6 +1740,7 @@ export function formatPlanForClipboard(
     'AIR FORCE SPECIAL WARFARE IFT & DFT READINESS PLANNER — TRAINING SUMMARY',
     `Track: ${assessment.track.label} (${inputs.mode} Mode)`,
     `Plan Level: ${assessment.tierLabel} (${plan.effectiveTrainingDays} training days/wk)`,
+    `Equipment Access: ${plan.equipment}`,
   ];
 
   lines.push('', 'CURRENT SCORES VS. MINIMUMS:');

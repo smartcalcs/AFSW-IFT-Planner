@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Copy,
+  Dumbbell,
   Flag,
   Flame,
   Printer,
@@ -165,6 +166,7 @@ function InlineAarBox({
 
 function DayCard({
   day,
+  isBodyweightPlan,
   travelMode,
   aar,
   onToggleTravel,
@@ -172,6 +174,7 @@ function DayCard({
   onLaunchMockIftTimer,
 }: {
   day: DayPlan;
+  isBodyweightPlan: boolean;
   travelMode: boolean;
   aar: AarEntry;
   onToggleTravel: () => void;
@@ -181,7 +184,9 @@ function DayCard({
   const showSwbBanner = day.hasSwimBlock || day.isDryLandSwimSubstitute;
   const isMockIftDay = day.id === 'w4-d5' || day.category === 'MOCK_IFT';
   const usingBodyweight =
-    travelMode && Boolean(day.bodyweightBullets && day.bodyweightBullets.length > 0);
+    !isBodyweightPlan &&
+    travelMode &&
+    Boolean(day.bodyweightBullets && day.bodyweightBullets.length > 0);
   const bullets = usingBodyweight ? day.bodyweightBullets! : day.coachBullets;
 
   return (
@@ -226,21 +231,24 @@ function DayCard({
             </button>
           )}
 
-          {day.hasStrengthBlock && day.bodyweightBullets && day.bodyweightBullets.length > 0 && (
-            <button
-              type="button"
-              onClick={onToggleTravel}
-              aria-pressed={travelMode}
-              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
-                travelMode
-                  ? 'border-amber-500/60 bg-amber-950/70 text-amber-200'
-                  : 'border-slate-700 bg-[#1A2332] text-slate-200 hover:border-slate-500'
-              }`}
-            >
-              <Briefcase className="h-3.5 w-3.5" aria-hidden="true" />
-              {travelMode ? 'Bodyweight Mode On' : 'Traveling / No Gym Today'}
-            </button>
-          )}
+          {!isBodyweightPlan &&
+            day.hasStrengthBlock &&
+            day.bodyweightBullets &&
+            day.bodyweightBullets.length > 0 && (
+              <button
+                type="button"
+                onClick={onToggleTravel}
+                aria-pressed={travelMode}
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  travelMode
+                    ? 'border-amber-500/60 bg-amber-950/70 text-amber-200'
+                    : 'border-slate-700 bg-[#1A2332] text-slate-200 hover:border-slate-500'
+                }`}
+              >
+                <Briefcase className="h-3.5 w-3.5" aria-hidden="true" />
+                {travelMode ? 'Bodyweight Mode On' : 'Traveling / No Gym Today'}
+              </button>
+            )}
 
           <button
             type="button"
@@ -341,6 +349,17 @@ export function PlanTab({
     }, 3000);
   };
 
+  const handlePrintPlan = () => {
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        window.print();
+      });
+    });
+  };
+
+  const planRenderKey = `${plan.generatedForTrack}-${plan.equipment}-${plan.effectiveTrainingDays}-${inputs.poolDays}`;
+  const isBodyweightPlan = plan.equipment === 'Bodyweight';
+
   return (
     <div className="space-y-5">
       {/* Screen View (hidden in print so the dedicated 4-week sheet prints cleanly) */}
@@ -389,10 +408,19 @@ export function PlanTab({
         {/* Plan Header, Actions & Week Switcher */}
         <section className="rounded-xl border border-slate-800/90 bg-[#131A24] p-4 sm:p-5 space-y-4">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="space-y-1">
-              <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                4-Week Training Plan
-              </h1>
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                  4-Week Training Plan
+                </h1>
+                <span
+                  data-testid="plan-equipment-badge"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-sky-500/40 bg-sky-950/60 px-2.5 py-1 text-xs font-semibold text-sky-200"
+                >
+                  <Dumbbell className="h-3.5 w-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+                  Equipment Access: {plan.equipment}
+                </span>
+              </div>
               <p className="text-xs sm:text-sm text-slate-400">
                 {tierShort} · {assessment.track.shortLabel} ({inputs.mode} Mode) ·{' '}
                 {plan.effectiveTrainingDays} days/wk · {completedThisWeek}/7 days done in Week {week.weekNumber}
@@ -458,7 +486,7 @@ export function PlanTab({
               <button
                 type="button"
                 data-testid="print-plan-btn"
-                onClick={() => window.print()}
+                onClick={handlePrintPlan}
                 className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#1A2332] px-3.5 text-xs font-semibold text-slate-100 transition-colors hover:border-sky-500/60 hover:text-white whitespace-nowrap"
               >
                 <Printer className="h-4 w-4 text-sky-400" aria-hidden="true" />
@@ -540,11 +568,12 @@ export function PlanTab({
         </aside>
 
         {/* Monday–Sunday Day Cards */}
-        <div className="space-y-3.5">
+        <div key={planRenderKey} className="space-y-3.5">
           {week.days.map((day) => (
             <DayCard
-              key={day.id}
+              key={`${planRenderKey}-${day.id}`}
               day={day}
+              isBodyweightPlan={isBodyweightPlan}
               travelMode={Boolean(travelModeByDay[day.id])}
               aar={aarLogs[day.id] ?? DEFAULT_AAR(day.id)}
               onToggleTravel={() => onToggleTravelMode(day.id)}
@@ -556,7 +585,18 @@ export function PlanTab({
       </div>
 
       {/* Print-Only Full 4-Week Track-Ready Sheet */}
-      <div className="hidden print:block space-y-5">
+      <div key={`print-${planRenderKey}`} className="hidden print:block space-y-5">
+        <div
+          data-testid="print-equipment-line"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-400 pb-2 text-xs font-semibold"
+        >
+          <span>
+            Equipment Access: {plan.equipment} · {plan.effectiveTrainingDays} training days/wk
+          </span>
+          <span>
+            {tierShort} · {assessment.track.shortLabel} ({inputs.mode} Mode)
+          </span>
+        </div>
         {taper.iftTaperActive && (
           <div className="rounded border-2 border-amber-700 p-2.5 text-xs font-bold">
             {IFT_TAPER_BANNER_TEXT}
@@ -589,7 +629,7 @@ export function PlanTab({
 
             <div className="space-y-2.5">
               {wk.days.map((day) => {
-                const travelMode = Boolean(travelModeByDay[day.id]);
+                const travelMode = !isBodyweightPlan && Boolean(travelModeByDay[day.id]);
                 const showSwbBanner = day.hasSwimBlock || day.isDryLandSwimSubstitute;
                 const bullets =
                   travelMode && day.bodyweightBullets && day.bodyweightBullets.length > 0
