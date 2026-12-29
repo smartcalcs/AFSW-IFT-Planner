@@ -1615,6 +1615,7 @@ function buildWeek4Deload(
 
   const mockSequenceBullets = [
     `Calisthenics (Official Rests): Pull-Ups (${track.pullupsTimeLimitMin}m) → 2 min rest → Sit-Ups (2m) → 2 min rest → Push-Ups (2m) → 10 min rest`,
+    'Form Standards: Sit-Ups are continuous with no stopping or pauses allowed (lifting hips off the mat or unclasping hands invalidates the repetition). Push-Ups require feet kept together, resting only in the UP (rigid plank) position without hands/feet leaving the ground, and keeping knees off the deck (knees touching terminates the event).',
     `Timed Run: ${mockRunDist}-mile all-out timed run (Cutoff: ${formatSecondsToMMSS(track.runMinSec)} | Comp: ${formatSecondsToMMSS(track.runCompSec)})`,
     ...(hasWater && !isDft
       ? noPool
@@ -2044,6 +2045,9 @@ export function formatPlanForClipboard(
     lines.push('');
     lines.push('WEEK 4 TAPER & MOCK IFT:');
     lines.push(WEEK4_TAPER_SUMMARY);
+    lines.push(
+      'MOCK IFT FORM STANDARDS: Sit-Ups are continuous with no stopping or pauses allowed (lifting hips off the mat or unclasping hands invalidates the repetition). Push-Ups require feet kept together, resting only in the UP (rigid plank) position without hands/feet leaving the ground, and keeping knees off the deck (knees touching terminates the event).',
+    );
   }
 
   if (assessment.track.hasWaterEvents) {

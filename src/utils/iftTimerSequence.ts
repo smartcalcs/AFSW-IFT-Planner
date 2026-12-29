@@ -60,7 +60,7 @@ export function buildMockIftStages(track: TrackStandard): MockIftStage[] {
       isWaterStage: false,
       targetSummary: `Min ${track.situpsMin} · Comp ${track.situpsComp}`,
       instructions:
-        'Fingers interlocked behind head or across chest per current grader brief; shoulder blades touch mat and elbows reach knees/thighs. Rest in the UP position only.',
+        'Fingers interlocked behind head or hands cupped behind ears/shoulders per proctor brief (no pulling neck); shoulder blades touch ground and elbows reach vertical/knee plane. Continuous event — no stopping or pauses allowed; lifting hips off the mat or unclasping hands invalidates the repetition.',
     },
     {
       id: 'rest-situps',
@@ -84,7 +84,7 @@ export function buildMockIftStages(track: TrackStandard): MockIftStage[] {
       isWaterStage: false,
       targetSummary: `Min ${track.pushupsMin} · Comp ${track.pushupsComp}`,
       instructions:
-        'Body straight from head to heels, break 90° at the elbows, full lockout at top. Rest only in the front-leaning rest (up) position.',
+        'Maintain a rigid plank from head to heels with feet kept together; lower chest until elbows bend to at least 90° and press to full lockout. Rest only in the UP (rigid plank) position without hands or feet leaving the ground. Keep knees off the deck — knees touching the deck terminates the event.',
     },
     {
       id: 'rest-pushups',

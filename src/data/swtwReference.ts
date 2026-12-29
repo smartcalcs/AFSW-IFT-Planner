@@ -394,7 +394,7 @@ export const OFFICIAL_IFT_SEQUENCE_RULES: IftOfficialRule[] = [
     gradingStandards: [
       'Lie supine with knees bent ~90 degrees, feet held down, fingers interlocked behind the head or hands cupped behind ears/shoulders per proctor brief (no pulling neck).',
       'Raise torso until the base of the neck/elbows clearly reach the vertical/knee plane, then lower until shoulder blades contact the ground.',
-      'Resting is permitted only in the UP position; lifting hips off the mat or unclasping hands invalidates the repetition.',
+      'Continuous event — no stopping or pauses are allowed (stopping terminates the event); lifting hips off the mat or unclasping hands invalidates the repetition.',
     ],
   },
   {
@@ -402,9 +402,9 @@ export const OFFICIAL_IFT_SEQUENCE_RULES: IftOfficialRule[] = [
     event: 'Push-Ups (2:00)',
     restAfter: '10-minute rest before the Run',
     gradingStandards: [
-      'Maintain a rigid plank from head to heels; hands roughly shoulder-width apart.',
+      'Maintain a rigid plank from head to heels with feet kept together and hands roughly shoulder-width apart.',
       'Lower chest as a single unit until elbows bend to at least 90 degrees (upper arms parallel to the deck), then press smoothly to full elbow lockout.',
-      'Rest only in the UP position (arched/piked back permitted briefly without hands/feet leaving the ground or knees touching). Knees touching terminates the event.',
+      'Rest only in the UP (rigid plank) position without hands or feet leaving the ground. Keep knees off the deck — knees touching the deck terminates the event.',
     ],
   },
   {

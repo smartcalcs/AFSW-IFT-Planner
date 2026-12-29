@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EMPTY_INTAKE_INPUTS, TRACK_STANDARDS } from '../data/standards';
 import { evaluateAssessment } from '../engine/rulesEngine';
-import { generateMesocyclePlan } from '../engine/planGenerator';
+import { formatPlanForClipboard, generateMesocyclePlan } from '../engine/planGenerator';
+import { OFFICIAL_IFT_SEQUENCE_RULES } from '../data/swtwReference';
 import { resolveCandidateInputs } from './storage';
 import {
   buildPreFilledShareUrl,
@@ -270,3 +271,89 @@ test('isRunningStandalone detects display-mode standalone and iOS standalone acc
     'iPhone: Tap the Share icon (box with arrow) at the bottom of Safari, then tap "Add to Home Screen".',
   );
 });
+
+test('Event Standards / Mock IFT rules align Pull-Ups, Sit-Ups, and Push-Ups across Hub, Timer, Plan, and Export', () => {
+  // 1. Performance Hub OFFICIAL_IFT_SEQUENCE_RULES
+  const pullRule = OFFICIAL_IFT_SEQUENCE_RULES.find((r) => r.order === 1);
+  const sitRule = OFFICIAL_IFT_SEQUENCE_RULES.find((r) => r.order === 2);
+  const pushRule = OFFICIAL_IFT_SEQUENCE_RULES.find((r) => r.order === 3);
+
+  assert.ok(pullRule);
+  assert.equal(pullRule.event, 'Pull-Ups (2:00 Enlisted / 1:00 Officer)');
+  assert.ok(pullRule.gradingStandards.some((r) => r.includes('Start from a full dead hang with arms fully extended')));
+
+  assert.ok(sitRule);
+  const sitText = sitRule.gradingStandards.join(' ');
+  assert.ok(sitText.includes('fingers interlocked behind the head'));
+  assert.ok(sitText.includes('lifting hips off the mat or unclasping hands invalidates the repetition'));
+  assert.match(sitText, /continuous.*no stopping or pauses/i);
+  assert.equal(/resting is permitted/i.test(sitText), false);
+
+  assert.ok(pushRule);
+  const pushText = pushRule.gradingStandards.join(' ');
+  assert.match(pushText, /feet kept together/i);
+  assert.match(pushText, /rest only in the up \(rigid plank\) position/i);
+  assert.match(pushText, /knees off the deck/i);
+  assert.match(pushText, /knees touching the deck terminates the event/i);
+  assert.equal(/arched|piked/i.test(pushText), false);
+
+  // 2. Mock IFT Timer stages (Enlisted & Officer)
+  for (const track of [TRACK_STANDARDS.enlisted_operator, TRACK_STANDARDS.officer_sto_cro]) {
+    const stages = buildMockIftStages(track);
+    const pullStage = stages.find((s) => s.id === 'pullups');
+    const sitStage = stages.find((s) => s.id === 'situps');
+    const pushStage = stages.find((s) => s.id === 'pushups');
+
+    assert.ok(pullStage);
+    assert.equal(pullStage.label, `Pull-Ups (${track.pullupsTimeLimitMin}:00 Max)`);
+    assert.ok(pullStage.instructions.includes('Dead-hang start'));
+
+    assert.ok(sitStage);
+    assert.ok(sitStage.instructions.includes('Fingers interlocked behind head'));
+    assert.ok(sitStage.instructions.includes('lifting hips off the mat or unclasping hands invalidates the repetition'));
+    assert.match(sitStage.instructions, /continuous.*no stopping or pauses/i);
+    assert.equal(/resting is permitted/i.test(sitStage.instructions), false);
+
+    assert.ok(pushStage);
+    assert.match(pushStage.instructions, /feet kept together/i);
+    assert.match(pushStage.instructions, /rest only in the up \(rigid plank\) position/i);
+    assert.match(pushStage.instructions, /knees off the deck/i);
+    assert.match(pushStage.instructions, /knees touching the deck terminates the event/i);
+    assert.equal(/arched|piked/i.test(pushStage.instructions), false);
+  }
+
+  // 3. Week 4 Mock IFT Plan & Clipboard / Print summaries
+  const resolved = resolveCandidateInputs({
+    ...EMPTY_INTAKE_INPUTS,
+    track: 'enlisted_operator',
+    mode: 'IFT',
+    pullups: 10,
+    situps: 55,
+    pushups: 48,
+    runTime: '10:05',
+    swimTime: '11:45',
+    uwStatus: 'Pass',
+    poolDays: 3,
+  });
+  const assessment = evaluateAssessment(resolved);
+  const plan = generateMesocyclePlan(resolved, assessment);
+
+  const mockDay = plan.weeks[3].days.find((d) => d.id === 'w4-d5');
+  assert.ok(mockDay);
+  const mockDayText = mockDay.coachBullets.join(' ');
+  assert.match(mockDayText, /sit-ups are continuous with no stopping or pauses allowed/i);
+  assert.match(mockDayText, /feet kept together/i);
+  assert.match(mockDayText, /up \(rigid plank\) position/i);
+  assert.match(mockDayText, /knees off the deck/i);
+  assert.equal(/arched|piked/i.test(mockDayText), false);
+
+  for (const wk of [1, 4] as const) {
+    const clip = formatPlanForClipboard(resolved, assessment, plan, wk);
+    assert.match(clip, /sit-ups are continuous with no stopping or pauses allowed/i);
+    assert.match(clip, /feet kept together/i);
+    assert.match(clip, /up \(rigid plank\) position/i);
+    assert.match(clip, /knees off the deck/i);
+    assert.equal(/arched|piked/i.test(clip), false);
+  }
+});
+
