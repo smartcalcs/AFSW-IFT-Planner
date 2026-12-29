@@ -33,7 +33,9 @@ import { GapDashboardTab } from './components/GapDashboardTab';
 import { PlanTab } from './components/PlanTab';
 import { PerformanceHubTab } from './components/PerformanceHubTab';
 import { MockIftTimerModal } from './components/MockIftTimerModal';
+import { StandardsFaqSection } from './components/StandardsFaqSection';
 import { ComplianceFooter } from './components/ComplianceFooter';
+import { getDocumentTitleForTab } from './data/seoFaq';
 import { useInstallPrompt } from './hooks/useInstallPrompt';
 import type {
   AarEntry,
@@ -140,6 +142,12 @@ export default function App() {
   useEffect(() => {
     savePersistedState(state);
   }, [state]);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.title = getDocumentTitleForTab(activeTab);
+    }
+  }, [activeTab]);
 
   const engineInputs = useMemo(
     () => resolveCandidateInputs(state.inputs),
@@ -467,6 +475,9 @@ export default function App() {
           <span>{recruiterToast}</span>
         </div>
       )}
+
+      {/* Always-visible AFSC Cutoffs, Event Grading Rules, Shallow Water Safety & FAQ */}
+      <StandardsFaqSection />
 
       {/* Persistent Support & Compliance Footer (visible on all tabs and printed plans) */}
       <ComplianceFooter />

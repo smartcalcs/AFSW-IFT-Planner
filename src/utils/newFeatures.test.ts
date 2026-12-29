@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { EMPTY_INTAKE_INPUTS, TRACK_STANDARDS } from '../data/standards';
+import {
+  CANONICAL_URL,
+  getDocumentTitleForTab,
+  SEO_FAQ_ITEMS,
+  TAB_DOCUMENT_TITLES,
+} from '../data/seoFaq';
 import { evaluateAssessment } from '../engine/rulesEngine';
 import { formatPlanForClipboard, generateMesocyclePlan } from '../engine/planGenerator';
 import { OFFICIAL_IFT_SEQUENCE_RULES } from '../data/swtwReference';
@@ -356,4 +363,55 @@ test('Event Standards / Mock IFT rules align Pull-Ups, Sit-Ups, and Push-Ups acr
     assert.equal(/arched|piked/i.test(clip), false);
   }
 });
+
+test('SEO metadata, JSON-LD SoftwareApplication + FAQPage schema, and per-tab titles are aligned for https://iftcalc.com', () => {
+  const html = fs.readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+
+  // Canonical and Open Graph / Twitter tags point to https://iftcalc.com/
+  assert.ok(html.includes(`<link rel="canonical" href="${CANONICAL_URL}" />`));
+  assert.ok(html.includes(`<meta property="og:url" content="${CANONICAL_URL}" />`));
+  assert.ok(html.includes('content="https://iftcalc.com/icon-512.png"'));
+  assert.ok(html.includes(`<meta name="twitter:url" content="${CANONICAL_URL}" />`));
+
+  // Parse all JSON-LD blocks in index.html
+  const ldMatches = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+  assert.equal(ldMatches.length, 2);
+
+  const schemas = ldMatches.map((m) => JSON.parse(m[1]));
+  const appSchema = schemas.find((s) => s['@type'] === 'SoftwareApplication');
+  const faqSchema = schemas.find((s) => s['@type'] === 'FAQPage');
+
+  assert.ok(appSchema);
+  assert.equal(appSchema.url, CANONICAL_URL);
+  assert.equal(appSchema.offers?.price, '0');
+
+  assert.ok(faqSchema);
+  assert.equal(Array.isArray(faqSchema.mainEntity), true);
+  assert.equal(faqSchema.mainEntity.length, SEO_FAQ_ITEMS.length);
+
+  // Ensure every JSON-LD FAQ entry matches the visible HTML SEO_FAQ_ITEMS verbatim
+  for (let i = 0; i < SEO_FAQ_ITEMS.length; i++) {
+    assert.equal(faqSchema.mainEntity[i].name, SEO_FAQ_ITEMS[i].question);
+    assert.equal(faqSchema.mainEntity[i].acceptedAnswer.text, SEO_FAQ_ITEMS[i].answer);
+  }
+
+  // Per-tab document titles are distinct and descriptive
+  const tabs = ['intake', 'gaps', 'plan', 'hub'] as const;
+  const titles = tabs.map((t) => getDocumentTitleForTab(t));
+  assert.equal(new Set(titles).size, 4);
+  assert.equal(Object.keys(TAB_DOCUMENT_TITLES).length, 4);
+  for (const title of titles) {
+    assert.ok(title.length >= 30);
+    assert.ok(title.includes('Air Force Special Warfare Planner'));
+  }
+
+  // Public verification & sitemap files remain intact
+  assert.equal(
+    fs.existsSync(new URL('../../public/googlea241c7ea6155c46b.html', import.meta.url)),
+    true,
+  );
+  assert.equal(fs.existsSync(new URL('../../public/sitemap.xml', import.meta.url)), true);
+  assert.equal(fs.existsSync(new URL('../../public/robots.txt', import.meta.url)), true);
+});
+
 
