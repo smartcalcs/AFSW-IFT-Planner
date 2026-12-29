@@ -307,6 +307,11 @@ export interface WeekPlan {
 export interface MesocyclePlan {
   generatedForTrack: TrackId;
   equipment: EquipmentLevel;
+  impactLevel: ImpactLevel;
+  impactYears: ImpactYears;
+  priorInjury12m: boolean;
+  impactRampSummary: string;
+  injuryProtectiveRampNotice: string | null;
   tier: ReadinessTier;
   phase: PhaseCode;
   requestedDays: WeeklyDays;

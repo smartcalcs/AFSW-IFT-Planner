@@ -4,6 +4,8 @@ import type {
   CandidateInputs,
   DayFullProtocol,
   DayPlan,
+  ImpactLevel,
+  ImpactYears,
   MesocyclePlan,
   ProtocolSetDetail,
   WeekPlan,
@@ -16,6 +18,12 @@ export const EFFORT_EASY = 'Easy Pace (can hold a conversation)';
 export const EFFORT_STEADY = 'Steady Pace (tough but controlled)';
 export const EFFORT_HARD = 'Hard / Test Pace';
 export const EFFORT_OFF = 'Off Day';
+
+export const STOP_ON_PAIN_CUE =
+  'Stop-on-Pain Screen: Terminate running or leg loading immediately if sharp localized pain reaches >=3/10, you limp or alter stride symmetry, or soreness persists >24 hours.';
+
+export const INJURY_PROTECTIVE_RAMP_NOTICE =
+  '16-Week Protective Ramp Active (Prior 12-Month Injury): Minimum 16-week gradual progression enforced, non-consecutive run/impact days active, bilateral leg finishers swapped to unilateral symmetry work (split squats & single-leg RDLs), and Stop-on-Pain screening applies to every run and leg day.';
 
 export type PullUpLevel = 'foundation_low' | 'foundation' | 'competitive' | 'advanced';
 export type CalisthenicsLevel = 'foundation' | 'advanced';
@@ -31,12 +39,143 @@ export interface DomainProfile {
   bottleneck: BottleneckEventId;
 }
 
+interface ImpactHistoryProfile {
+  shortLabel: string;
+  baseScale: number;
+  weekRamp: [number, number, number];
+  enforceRunWalk: boolean;
+  progressionCue: string | null;
+}
+
+function getImpactHistoryProfile(impactYears: ImpactYears): ImpactHistoryProfile {
+  switch (impactYears) {
+    case '<0.5':
+      return {
+        shortLabel: 'Conservative Bone-Adaptation Ramp (<0.5 yr)',
+        baseScale: 0.85,
+        weekRamp: [1.0, 1.0, 1.03],
+        enforceRunWalk: true,
+        progressionCue:
+          'Impact History (<0.5 yr): Favor soft surfaces (track/grass) and take scheduled walk breaks so shins and tendons adapt smoothly.',
+      };
+    case '0.5-1':
+      return {
+        shortLabel: 'Gradual Durability Ramp (0.5–1 yr)',
+        baseScale: 0.94,
+        weekRamp: [1.0, 1.02, 1.05],
+        enforceRunWalk: false,
+        progressionCue:
+          'Impact History (0.5–1 yr): Hold a conservative mileage ramp (<=5% over 3 weeks) and insert a 45s walk reset mid-run if calves or shins tighten.',
+      };
+    case '1-2':
+      return {
+        shortLabel: 'Standard Progressive Ramp (1–2 yr)',
+        baseScale: 1.0,
+        weekRamp: [1.0, 1.04, 1.08],
+        enforceRunWalk: false,
+        progressionCue: null,
+      };
+    case '2-3':
+      return {
+        shortLabel: 'Experienced Impact Progression (2–3 yr)',
+        baseScale: 1.04,
+        weekRamp: [1.0, 1.05, 1.09],
+        enforceRunWalk: false,
+        progressionCue: null,
+      };
+    case '3+':
+      return {
+        shortLabel: 'High-Durability Progression (3+ yr)',
+        baseScale: 1.08,
+        weekRamp: [1.0, 1.05, 1.1],
+        enforceRunWalk: false,
+        progressionCue:
+          'Experienced Base (3+ yr): Finish the final 0.5 mi of your long run at smooth steady pace if legs feel fresh.',
+      };
+  }
+}
+
+function getImpactLevelMultiplier(impactLevel: ImpactLevel): {
+  volumeMult: number;
+  label: string;
+  tempoBaseMin: number;
+  sereFriRunMin: number;
+  sereFriRunMiles: number;
+  base400Reps: number;
+  base800Reps: number;
+} {
+  switch (impactLevel) {
+    case 'Low':
+      return {
+        volumeMult: 0.78,
+        label: 'Low Impact Volume',
+        tempoBaseMin: 16,
+        sereFriRunMin: 20,
+        sereFriRunMiles: 2.0,
+        base400Reps: 4,
+        base800Reps: 2,
+      };
+    case 'Moderate':
+      return {
+        volumeMult: 1.0,
+        label: 'Moderate Impact Volume',
+        tempoBaseMin: 20,
+        sereFriRunMin: 25,
+        sereFriRunMiles: 2.5,
+        base400Reps: 6,
+        base800Reps: 3,
+      };
+    case 'High':
+      return {
+        volumeMult: 1.2,
+        label: 'High Impact Volume',
+        tempoBaseMin: 24,
+        sereFriRunMin: 30,
+        sereFriRunMiles: 3.0,
+        base400Reps: 7,
+        base800Reps: 4,
+      };
+  }
+}
+
+export function buildImpactRampSummary(
+  impactLevel: ImpactLevel,
+  impactYears: ImpactYears,
+): string {
+  const lvl = getImpactLevelMultiplier(impactLevel);
+  const hist = getImpactHistoryProfile(impactYears);
+  return `${lvl.label} · ${hist.shortLabel}`;
+}
+
+function isRunOrLegDay(day: RawDayPlan): boolean {
+  if (day.category === 'REST') return false;
+  if (day.isRunImpactDay || day.runMiles > 0) return true;
+  if (day.category === 'RUCK_DURABILITY' || day.category === 'MOCK_IFT') return true;
+  const text = day.coachBullets.join(' ');
+  return /split squat|single-leg|rdl|squat|lunge|leg press|sled|step-down|leg\/core|lower-body/i.test(
+    text,
+  );
+}
+
 function round1(n: number): number {
   return Number(n.toFixed(1));
 }
 
 function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
+}
+
+function scaleWeeklyMiles(
+  baseW1: number,
+  impactMult: number,
+  historyBaseScale: number,
+  weekRampFactor: number,
+  weekNumber: 1 | 2 | 3,
+): number {
+  const w1 = Math.max(1.0, round1(baseW1 * impactMult * historyBaseScale));
+  if (weekNumber === 1) return w1;
+  const maxCapped = Math.floor((w1 * 1.1 + 1e-9) * 10) / 10;
+  return Math.min(maxCapped, Math.max(w1, round1(w1 * weekRampFactor)));
 }
 
 export const WEEK4_TAPER_SUMMARY =
@@ -512,69 +651,42 @@ function buildModularWeek(
       ? 'Sit-Ups: 2 × 1-minute max strict reps (2 min rest between sets)'
       : 'Sit-Ups: 2 × 2-minute max strict reps (3 min rest between sets)';
 
-  // --- Modular Lower-Body & Core Conditioning Blocks (differentiated by Equipment Access) ---
+  // --- Modular Lower-Body & Core Conditioning Blocks (Equipment Access + Prior-Injury Unilateral Symmetry Swap) ---
   const lowerCoreBlock =
     eq === 'Bodyweight'
       ? inputs.priorInjury12m
-        ? 'Lower-Body & Core Block (3 rounds, 60s rest): 10 slow single-leg split squats/leg, 1-min plank, 25 four-count flutter kicks, and 15 step-back burpees'
+        ? 'Unilateral Symmetry & Core Block (3 rounds, 60s rest): 10/leg slow rear-foot-elevated split squats, 10/leg bodyweight single-leg RDLs, 8/leg slow eccentric step-downs, 1-min plank, and 25 four-count flutter kicks'
         : 'Lower-Body & Core Block (3 rounds, 60s rest): 20 air squats, 15 lunges/leg, 1-min plank, 25 four-count flutter kicks, and 15 burpees'
       : eq === 'Bar+DBs'
         ? inputs.priorInjury12m
-          ? 'Bar/DB Lower-Body & Core Block (3 rounds, 60s rest): 10/leg DB split squats, 10 controlled DB/BB RDLs, 1-min plank, and 2 × 40m heavy DB farmer carries'
+          ? 'Bar/DB Unilateral Symmetry & Core Block (3 rounds, 60s rest): 10/leg DB Bulgarian split squats, 10/leg single-leg DB RDLs, 1-min plank, and 2 × 40m heavy DB farmer carries'
           : 'Bar/DB Lower-Body & Core Block (3 rounds, 60s rest): 12 goblet squats or barbell/DB RDLs, 10/leg DB lunges, 1-min plank, 25 four-count flutter kicks, and 40m heavy DB farmer carries'
         : inputs.priorInjury12m
-          ? 'Full Gym Lower-Body & Core Block (3 rounds, 60s rest): 10/leg single-leg leg press or split squats, 10 barbell/trap-bar RDLs, 1-min plank, and 25m sled push (or 15 min easy Assault bike/rower)'
+          ? 'Full Gym Unilateral Symmetry & Core Block (3 rounds, 60s rest): 10/leg single-leg leg press or DB split squats, 10/leg single-leg cable/DB RDLs, 1-min plank, and 25m light sled push (or 15 min easy Assault bike/rower)'
           : 'Full Gym Lower-Body & Core Block (3 rounds, 60s rest): 12 leg press or rack barbell RDLs, 25m heavy sled push/loaded carry, 1-min plank, 25 four-count flutter kicks, and 15 burpees (or 15 min easy row/ski erg)';
 
   const lowerCoreBodyweight = inputs.priorInjury12m
-    ? 'Lower-Body & Core Block (3 rounds, 60s rest): 10 slow single-leg split squats/leg, 1-min plank, 25 four-count flutter kicks, and 15 step-back burpees'
+    ? 'Unilateral Symmetry & Core Block (3 rounds, 60s rest): 10/leg slow rear-foot-elevated split squats, 10/leg bodyweight single-leg RDLs, 8/leg slow eccentric step-downs, 1-min plank, and 25 four-count flutter kicks'
     : 'Lower-Body & Core Block (3 rounds, 60s rest): 20 air squats, 15 lunges/leg, 1-min plank, 25 four-count flutter kicks, and 15 burpees';
 
-  const thuCoreLegFinisher =
-    'Core & Leg Finisher (3 rounds, 60s rest): 1-min plank, 20 four-count flutter kicks, and 15 lunges per leg';
+  const thuCoreLegFinisher = inputs.priorInjury12m
+    ? eq === 'Bodyweight'
+      ? 'Unilateral Leg Symmetry & Core Finisher (3 rounds, 60s rest): 10/leg slow split squats, 10/leg single-leg RDLs, 1-min plank, and 20 four-count flutter kicks'
+      : eq === 'Bar+DBs'
+        ? 'Unilateral Leg Symmetry & Core Finisher (3 rounds, 60s rest): 10/leg DB split squats, 10/leg single-leg DB RDLs, 1-min plank, and 20 four-count flutter kicks'
+        : 'Unilateral Leg Symmetry & Core Finisher (3 rounds, 60s rest): 10/leg single-leg leg press or split squats, 10/leg single-leg cable/DB RDLs, 1-min plank, and 20 four-count flutter kicks'
+    : 'Core & Leg Finisher (3 rounds, 60s rest): 1-min plank, 20 four-count flutter kicks, and 15 lunges per leg';
 
-  // --- Modular Running Prescriptions (independent of pull-ups/swim) ---
-  const speedIsFoundation = domain.runLevel === 'foundation';
-  const speed400Count = weekNumber === 3 ? 7 : 6;
-  const speed800Count = weekNumber === 1 ? 3 : 4;
-  const speedRunMiles = speedIsFoundation
-    ? round1(speed400Count * 0.25)
-    : round1(speed800Count * 0.5 + 0.5);
+  const thuCoreLegFinisherBodyweight = inputs.priorInjury12m
+    ? 'Unilateral Leg Symmetry & Core Finisher (3 rounds, 60s rest): 10/leg slow split squats, 10/leg single-leg RDLs, 1-min plank, and 20 four-count flutter kicks'
+    : 'Core & Leg Finisher (3 rounds, 60s rest): 1-min plank, 20 four-count flutter kicks, and 15 lunges per leg';
 
-  const speedRunBullet = speedIsFoundation
-    ? biometrics.impactCapActive
-      ? `Track Run-Walk Intervals: ${speed400Count} × 400m brisk run-walk near ${targetLapStr}/lap effort, 90s walk rest (smooth, low-impact stride)`
-      : `Track Intervals: ${speed400Count} × 400m at target IFT lap pace (~${targetLapStr}/lap), 90s easy walk/jog rest`
-    : `Track Intervals: ${speed800Count} × 800m at goal pace (${pace800Min}–${pace800Max} per 800m), 2 min easy walk/jog rest + 10-min easy cooldown jog`;
-
-  const tempoRunMiles = speedIsFoundation
-    ? lowImpactProtected
-      ? weekNumber === 3
-        ? 1.8
-        : 1.7
-      : weekNumber === 3
-        ? 2.2
-        : 2.0
-    : biometrics.impactCapActive
-      ? weekNumber === 1
-        ? 2.0
-        : weekNumber === 2
-          ? 2.1
-          : 2.2
-      : weekNumber === 1
-        ? 2.8
-        : weekNumber === 2
-          ? 2.9
-          : 3.0;
-
-  const tempoMin = weekNumber === 1 ? 20 : weekNumber === 2 ? 22 : 25;
-  const tempoRunBullet = speedIsFoundation
-    ? lowImpactProtected
-      ? `Tempo Run-Walk: ${tempoRunMiles} miles steady effort (${tempoPaceMin}–${tempoPaceMax}/mi during run segments; walk 60s every 5 min)`
-      : `Tempo Run: ${tempoRunMiles}-mile steady tempo run at ${tempoPaceMin}–${tempoPaceMax}/mi (tough but controlled)`
-    : lowImpactProtected
-      ? `Tempo Run-Walk: ${tempoRunMiles} miles steady effort (${tempoPaceMin}–${tempoPaceMax}/mi; brief 45s walk reset at halfway to protect joints)`
-      : `Tempo Run: 5-min easy warm-up → ${tempoMin}-min continuous tempo run at ${tempoPaceMin}–${tempoPaceMax}/mi (tough but controlled) → 5-min easy cool-down`;
+  // --- Modular Running Prescriptions (Scaled by Current Weekly Impact Level + Running/Impact History) ---
+  const impactLevelCfg = getImpactLevelMultiplier(inputs.impactLevel);
+  const impactHist = getImpactHistoryProfile(inputs.impactYears);
+  const weekIdx = weekNumber - 1;
+  const weekRampFactor = impactHist.weekRamp[weekIdx];
+  const runWalkRequired = lowImpactProtected || impactHist.enforceRunWalk;
 
   // Saturday Long Easy Run vs Tier 3 / Advanced Ruck
   const lowBmiRuckCap =
@@ -585,46 +697,165 @@ function buildModularWeek(
     tier === 3 &&
     (weekNumber === 1 || weekNumber === 3);
 
+  const speedIsFoundation = domain.runLevel === 'foundation';
+
+  // Compute Tempo & Long Run mileage scaled by Impact Level + Impact History ramp
+  const tempoBaseW1 = speedIsFoundation
+    ? lowImpactProtected
+      ? 1.7
+      : 2.0
+    : biometrics.impactCapActive
+      ? 2.0
+      : 2.8;
+
+  const tempoRunMiles = scaleWeeklyMiles(
+    tempoBaseW1,
+    impactLevelCfg.volumeMult,
+    impactHist.baseScale,
+    weekRampFactor,
+    weekNumber,
+  );
+
+  const longBaseW1 = speedIsFoundation
+    ? lowImpactProtected
+      ? 1.7
+      : 3.0
+    : biometrics.impactCapActive
+      ? 2.0
+      : 4.0;
+
   const longRunMiles = doRuckThisWeek
     ? 0
-    : speedIsFoundation
-      ? lowImpactProtected
+    : scaleWeeklyMiles(
+        longBaseW1,
+        impactLevelCfg.volumeMult,
+        impactHist.baseScale,
+        weekRampFactor,
+        weekNumber,
+      );
+
+  // Compute Interval counts scaled by Impact Level and ramp conservatism from Impact History
+  const interval400Add =
+    inputs.impactYears === '<0.5'
+      ? 0
+      : inputs.impactYears === '0.5-1'
+        ? weekNumber === 3 && !runWalkRequired
+          ? 1
+          : 0
+        : inputs.impactYears === '1-2'
+          ? weekNumber === 3
+            ? 1
+            : 0
+          : weekNumber >= 2
+            ? 1
+            : 0;
+
+  const raw400Count = impactLevelCfg.base400Reps + interval400Add;
+  const w1LongAnchor = Math.max(
+    scaleWeeklyMiles(tempoBaseW1, impactLevelCfg.volumeMult, impactHist.baseScale, 1.0, 1),
+    doRuckThisWeek
+      ? 0
+      : scaleWeeklyMiles(longBaseW1, impactLevelCfg.volumeMult, impactHist.baseScale, 1.0, 1),
+  );
+  const maxSafe400Count = Math.max(
+    impactLevelCfg.base400Reps,
+    Math.floor((w1LongAnchor * 1.1) / 0.25),
+  );
+  const speed400Count = Math.min(raw400Count, maxSafe400Count);
+
+  const interval800Add =
+    inputs.impactYears === '<0.5'
+      ? 0
+      : inputs.impactYears === '0.5-1'
+        ? weekNumber === 3 && !runWalkRequired
+          ? 1
+          : 0
+        : weekNumber >= 2
+          ? 1
+          : 0;
+
+  const raw800Count = impactLevelCfg.base800Reps + interval800Add;
+  const maxSafe800Count = Math.max(
+    impactLevelCfg.base800Reps,
+    Math.floor((w1LongAnchor * 1.1 - 0.5) / 0.5),
+  );
+  const speed800Count = Math.min(raw800Count, maxSafe800Count);
+
+  const speedRunMiles = speedIsFoundation
+    ? round1(speed400Count * 0.25)
+    : round1(speed800Count * 0.5 + 0.5);
+
+  const speedRunBullet = speedIsFoundation
+    ? biometrics.impactCapActive || impactHist.enforceRunWalk
+      ? `Track Run-Walk Intervals: ${speed400Count} × 400m brisk run-walk near ${targetLapStr}/lap effort, 90s walk rest (smooth, low-impact stride)`
+      : `Track Intervals: ${speed400Count} × 400m at target IFT lap pace (~${targetLapStr}/lap), 90s easy walk/jog rest`
+    : impactHist.enforceRunWalk
+      ? `Track Intervals (Bone-Adaptation Scale): ${speed800Count} × 800m at goal pace (${pace800Min}–${pace800Max} per 800m), 2:30 walk rest + 8-min easy jog/walk cooldown`
+      : `Track Intervals: ${speed800Count} × 800m at goal pace (${pace800Min}–${pace800Max} per 800m), 2 min easy walk/jog rest + 10-min easy cooldown jog`;
+
+  const tempoRampMinAdd =
+    inputs.impactYears === '<0.5'
+      ? weekNumber === 3
+        ? 1
+        : 0
+      : inputs.impactYears === '0.5-1'
         ? weekNumber === 1
-          ? 1.7
-          : 1.8
+          ? 0
+          : weekNumber === 2
+            ? 1
+            : 2
         : weekNumber === 1
-          ? 3.0
+          ? 0
           : weekNumber === 2
-            ? 3.1
-            : 3.3
-      : biometrics.impactCapActive
-        ? weekNumber === 1
-          ? 2.0
-          : weekNumber === 2
-            ? 2.1
-            : 2.2
-        : weekNumber === 1
-          ? 4.0
-          : weekNumber === 2
-            ? 4.2
-            : 4.4;
+            ? 2
+            : 4;
+  const tempoMin = Math.max(
+    14,
+    Math.round(impactLevelCfg.tempoBaseMin * impactHist.baseScale) + tempoRampMinAdd,
+  );
+
+  const tempoRunBullet = speedIsFoundation
+    ? runWalkRequired
+      ? `Tempo Run-Walk: ${tempoRunMiles} miles steady effort (${tempoPaceMin}–${tempoPaceMax}/mi during run segments; walk 60s every 4–5 min)`
+      : `Tempo Run: ${tempoRunMiles}-mile steady tempo run at ${tempoPaceMin}–${tempoPaceMax}/mi (tough but controlled)`
+    : runWalkRequired
+      ? `Tempo Run-Walk: ${tempoRunMiles} miles steady effort (${tempoPaceMin}–${tempoPaceMax}/mi; brief 60s walk reset at halfway to protect joints)`
+      : `Tempo Run: 5-min easy warm-up → ${tempoMin}-min continuous tempo run (~${tempoRunMiles} mi at ${tempoPaceMin}–${tempoPaceMax}/mi, tough but controlled) → 5-min easy cool-down`;
 
   const ruckMins = weekNumber === 1 ? 45 : 60;
+  const runWalkMins =
+    inputs.impactLevel === 'Low'
+      ? weekNumber === 1
+        ? '18'
+        : '20'
+      : inputs.impactLevel === 'High'
+        ? weekNumber === 1
+          ? '25'
+          : '30'
+        : weekNumber === 1
+          ? '20'
+          : '25';
+  const lowImpactCrossMin = inputs.impactLevel === 'Low' ? '20' : '15–20';
+
   const longRunOrRuckBullets = doRuckThisWeek
     ? [
         `Brisk-Walk Ruck: ${ruckMins} min brisk walk with ${ruckLoadStr} pack (~15:00/mi pace) — keep weight high and tight to your back`,
         'Strict Ruck Rule: NEVER run or jog with a ruck; use short, quick walking steps to protect knees and shins',
         'Footwear & Recovery: Wear broken-in boots/socks, sip water every 15–20 min, and stretch calves afterward',
       ]
-    : lowImpactProtected
+    : runWalkRequired
       ? [
-          `Easy Run-Walk (Joint-Safe Scale): ${weekNumber === 1 ? '20' : '25'} min run-walk (2–3 min easy jog / 1 min brisk walk) + 15–20 min easy bike or elliptical`,
-          'Pacing Rule: Keep effort easy enough to hold a conversation—never race your long endurance session',
+          `Easy Run-Walk (Joint-Safe Scale): ${longRunMiles} mi (${runWalkMins} min run-walk: 2–3 min easy jog / 1 min brisk walk) + ${lowImpactCrossMin} min easy bike or elliptical`,
+          impactHist.progressionCue ??
+            'Pacing Rule: Keep effort easy enough to hold a conversation—never race your long endurance session',
           'Recovery: 10 min calf, quad, hip flexor, and hamstring stretching right after',
         ]
       : [
-          `Long Easy Run: ${longRunMiles}-mile easy conversational run (~${easyPaceMin}–${easyPaceMax}/mi)`,
-          'Pacing Rule: Hold a smooth pace where you can speak in full sentences—save your speed for track and tempo days',
+          inputs.impactLevel === 'Low'
+            ? `Long Easy Run + Low-Impact Finish: ${longRunMiles}-mile easy conversational run (~${easyPaceMin}–${easyPaceMax}/mi) + 15 min easy bike or brisk walk`
+            : `Long Easy Run: ${longRunMiles}-mile easy conversational run (~${easyPaceMin}–${easyPaceMax}/mi)`,
+          impactHist.progressionCue ??
+            'Pacing Rule: Hold a smooth pace where you can speak in full sentences—save your speed for track and tempo days',
           'Recovery: 10 min easy walking cool-down and lower-body stretching',
         ];
 
@@ -798,7 +1029,7 @@ function buildModularWeek(
           pullSessionBBodyweight,
           pushSessionB,
           ...swimDay1Bullets,
-          bottleneckIsWater ? poolWeakFinisher : thuCoreLegFinisher,
+          bottleneckIsWater ? poolWeakFinisher : thuCoreLegFinisherBodyweight,
         ]
       : [
           pullSessionBBodyweight,
@@ -872,7 +1103,7 @@ function buildModularWeek(
           pullSessionABodyweight,
           situpSessionB,
           longRunOrRuckBullets[0],
-          thuCoreLegFinisher,
+          thuCoreLegFinisherBodyweight,
           dryWeakFinisher,
         ];
 
@@ -1088,7 +1319,7 @@ function buildModularWeek(
     pushSessionB,
     situpSessionB,
     tempoRunBullet,
-    bottleneckIsWater ? thuCoreLegFinisher : dryWeakFinisher,
+    bottleneckIsWater ? thuCoreLegFinisherBodyweight : dryWeakFinisher,
   ];
 
   // Ensure Foundation Pull-Up Thursday ALWAYS includes the 3-round Core & Leg Finisher
@@ -1097,7 +1328,7 @@ function buildModularWeek(
     !thuBullets.includes(thuCoreLegFinisher)
   ) {
     thuBullets.splice(4, 0, thuCoreLegFinisher);
-    thuBodyweight.splice(4, 0, thuCoreLegFinisher);
+    thuBodyweight.splice(4, 0, thuCoreLegFinisherBodyweight);
   }
 
   days.push({
@@ -1124,20 +1355,33 @@ function buildModularWeek(
     coachBullets: thuBullets,
     bodyweightBullets: thuBodyweight,
     cooldown: ['5 min walk + lower-leg and chest stretches'],
-    safetyReminders: inputs.priorInjury12m
-      ? ['Include 2×8 slow single-leg split squats before stretching to protect knee/hip symmetry.']
-      : [],
+    safetyReminders: [],
   });
 
   // FRIDAY — Active in 5 & 6-day plans; Rest & Recovery in 4-day plan (Swim Day 2 moves to Sat combo in 4-day)
   if (activeDays >= 5) {
-    const friNonWaterRunMiles = !hasWater && !lowImpactProtected ? 2.5 : 0;
-    const friCircuitText =
-      eq === 'Bodyweight'
+    const friNonWaterRunMiles =
+      !hasWater && !lowImpactProtected
+        ? round1(impactLevelCfg.sereFriRunMiles * (inputs.impactYears === '<0.5' ? 0.85 : 1.0))
+        : 0;
+    const friSteadyMin =
+      inputs.impactYears === '<0.5'
+        ? Math.max(15, impactLevelCfg.sereFriRunMin - 4)
+        : impactLevelCfg.sereFriRunMin;
+    const friCircuitText = inputs.priorInjury12m
+      ? eq === 'Bodyweight'
+        ? '3-round unilateral leg/core circuit (10/leg slow split squats, 10/leg single-leg RDLs, 8/leg slow step-downs, 1-min plank, 25 flutter kicks)'
+        : eq === 'Bar+DBs'
+          ? '3-round unilateral leg/core circuit (10/leg DB split squats, 10/leg single-leg DB RDLs, 40m heavy DB farmer carries, 1-min plank, 25 flutter kicks)'
+          : '3-round unilateral leg/core circuit (10/leg single-leg leg press or split squats, 10/leg single-leg cable/DB RDLs, 25m light sled push, 1-min plank, 25 flutter kicks)'
+      : eq === 'Bodyweight'
         ? '3-round leg/core circuit (20 lunges, 20 air squats, 1-min plank, 25 flutter kicks, 15 burpees)'
         : eq === 'Bar+DBs'
           ? '3-round leg/core circuit (12 goblet squats or DB RDLs, 10/leg DB lunges, 40m heavy DB farmer carries, 1-min plank, 25 flutter kicks)'
           : '3-round leg/core circuit (12 leg press or rack barbell RDLs, 25m sled push, 1-min plank, 25 flutter kicks, 15 burpees)';
+    const friBodyweightCircuitText = inputs.priorInjury12m
+      ? '3-round unilateral leg/core circuit (10/leg slow split squats, 10/leg single-leg RDLs, 8/leg slow step-downs, 1-min plank, 25 flutter kicks)'
+      : '3-round leg/core circuit (20 lunges, 20 air squats, 1-min plank, 25 flutter kicks, 15 burpees)';
     const friGripFinisher =
       eq === 'Bodyweight'
         ? 'Grip & Core Finisher: 3 rounds of 45s dead-hang from bar/towel + 20 slow hanging knee raises'
@@ -1158,15 +1402,15 @@ function buildModularWeek(
         ]
       : [
           pullSessionA,
-          `Steady Run or Conditioning Circuit: 25-min steady run (~${tempoPaceMin}–${tempoPaceMax}/mi, tough but controlled) OR ${friCircuitText}`,
+          `Steady Run or Conditioning Circuit: ${friSteadyMin}-min steady run (~${tempoPaceMin}–${tempoPaceMax}/mi, tough but controlled) OR ${friCircuitText}`,
           friGripFinisher,
           dryWeakFinisher,
         ];
     const friNonWaterBodyweight = [
       pullSessionABodyweight,
       lowImpactProtected
-        ? 'Leg & Core Conditioning Circuit (3 rounds, 60s rest): 20 walking lunges, 20 air squats, 1-min plank, 25 four-count flutter kicks, and 15 burpees'
-        : `Steady Run or Conditioning Circuit: 25-min steady run (~${tempoPaceMin}–${tempoPaceMax}/mi, tough but controlled) OR 3-round leg/core circuit (20 lunges, 20 air squats, 1-min plank, 25 flutter kicks, 15 burpees)`,
+        ? `Leg & Core Conditioning Circuit: ${friBodyweightCircuitText}`
+        : `Steady Run or Conditioning Circuit: ${friSteadyMin}-min steady run (~${tempoPaceMin}–${tempoPaceMax}/mi, tough but controlled) OR ${friBodyweightCircuitText}`,
       'Grip & Core Finisher: 3 rounds of 45s dead-hang from bar/towel + 20 slow hanging knee raises',
       dryWeakFinisher,
     ];
@@ -1519,10 +1763,17 @@ function buildWeek4Deload(
     makeRestDay(4, 7, 'Sunday', 'Sunday – Full Rest', sunBullets),
   ];
 
-  const days: DayPlan[] = rawDays.map((day) => ({
-    ...day,
-    fullProtocol: buildDayFullProtocol(day, inputs, assessment),
-  }));
+  const days: DayPlan[] = rawDays.map((day) => {
+    const reminders = [...day.safetyReminders];
+    if (inputs.priorInjury12m && isRunOrLegDay(day) && !reminders.includes(STOP_ON_PAIN_CUE)) {
+      reminders.push(STOP_ON_PAIN_CUE);
+    }
+    const enriched: RawDayPlan = { ...day, safetyReminders: reminders };
+    return {
+      ...enriched,
+      fullProtocol: buildDayFullProtocol(enriched, inputs, assessment),
+    };
+  });
 
   const totalRunMiles = round1(days.reduce((sum, d) => sum + d.runMiles, 0));
   const totalZ2 = round1(days.reduce((sum, d) => sum + d.runZ2Miles, 0));
@@ -1641,10 +1892,19 @@ function finalizeWeekMetrics(
   inputs: CandidateInputs,
   assessment: AssessmentResult,
 ): WeekPlan {
-  const days: DayPlan[] = rawDays.map((day) => ({
-    ...day,
-    fullProtocol: buildDayFullProtocol(day, inputs, assessment),
-  }));
+  const days: DayPlan[] = rawDays.map((day) => {
+    const reminders = day.safetyReminders.filter(
+      (r) => !/Stop running immediately if sharp pain hits/i.test(r),
+    );
+    if (inputs.priorInjury12m && isRunOrLegDay(day) && !reminders.includes(STOP_ON_PAIN_CUE)) {
+      reminders.push(STOP_ON_PAIN_CUE);
+    }
+    const enriched: RawDayPlan = { ...day, safetyReminders: reminders };
+    return {
+      ...enriched,
+      fullProtocol: buildDayFullProtocol(enriched, inputs, assessment),
+    };
+  });
 
   const totalRunMiles = round1(days.reduce((sum, d) => sum + d.runMiles, 0));
   const totalZ2 = round1(days.reduce((sum, d) => sum + d.runZ2Miles, 0));
@@ -1716,6 +1976,11 @@ export function generateMesocyclePlan(
   return {
     generatedForTrack: inputs.track,
     equipment: inputs.equipment,
+    impactLevel: inputs.impactLevel,
+    impactYears: inputs.impactYears,
+    priorInjury12m: inputs.priorInjury12m,
+    impactRampSummary: buildImpactRampSummary(inputs.impactLevel, inputs.impactYears),
+    injuryProtectiveRampNotice: inputs.priorInjury12m ? INJURY_PROTECTIVE_RAMP_NOTICE : null,
     tier: assessment.tier,
     phase: assessment.phase,
     requestedDays: inputs.weeklyDays,
@@ -1741,7 +2006,12 @@ export function formatPlanForClipboard(
     `Track: ${assessment.track.label} (${inputs.mode} Mode)`,
     `Plan Level: ${assessment.tierLabel} (${plan.effectiveTrainingDays} training days/wk)`,
     `Equipment Access: ${plan.equipment}`,
+    `Impact Profile: ${plan.impactRampSummary}`,
   ];
+
+  if (plan.injuryProtectiveRampNotice) {
+    lines.push(`Protective Ramp: ${plan.injuryProtectiveRampNotice}`);
+  }
 
   lines.push('', 'CURRENT SCORES VS. MINIMUMS:');
 
@@ -1764,6 +2034,9 @@ export function formatPlanForClipboard(
     lines.push(`${day.title}${meta}`);
     for (const bullet of day.coachBullets) {
       lines.push(`  • ${bullet}`);
+    }
+    for (const rem of day.safetyReminders) {
+      lines.push(`  ! ${rem}`);
     }
   }
 

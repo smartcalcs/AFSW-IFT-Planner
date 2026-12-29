@@ -380,14 +380,14 @@ export default function App() {
               Air Force Special Warfare IFT &amp; DFT Readiness Planner
             </p>
             <p className="text-[11px] text-slate-300">
-              {assessment.track.label} ({state.inputs.mode} Mode) · Equipment Access: {plan.equipment}
+              {assessment.track.label} ({state.inputs.mode} Mode) · Equipment Access: {plan.equipment} · Impact: {plan.impactLevel} ({plan.impactYears} yr)
             </p>
           </div>
         </div>
         <div className="text-right font-mono text-[10px] text-slate-300">
           <p>{assessment.tierLabel}</p>
           <p>
-            {assessment.phase} · {assessment.phaseWeeksLabel} · {plan.equipment}
+            {assessment.phase} · {assessment.phaseWeeksLabel} · {plan.effectiveTrainingDays} d/wk
           </p>
         </div>
       </div>

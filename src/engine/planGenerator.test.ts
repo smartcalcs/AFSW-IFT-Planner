@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_DFT_TARGETS, EMPTY_INTAKE_INPUTS } from '../data/standards';
 import { OFFICIAL_IFT_SEQUENCE_RULES } from '../data/swtwReference';
 import { resolveCandidateInputs } from '../utils/storage';
-import type { CandidateInputs, WeeklyDays } from '../types/afsw';
+import type { CandidateInputs, ImpactLevel, ImpactYears, WeeklyDays } from '../types/afsw';
 import { evaluateAssessment } from './rulesEngine';
 import {
   EFFORT_EASY,
@@ -13,6 +13,8 @@ import {
   evaluateDomainProfile,
   formatPlanForClipboard,
   generateMesocyclePlan,
+  INJURY_PROTECTIVE_RAMP_NOTICE,
+  STOP_ON_PAIN_CUE,
   WEEK4_TAPER_SUMMARY,
 } from './planGenerator';
 
@@ -617,5 +619,220 @@ test('Equipment Access (Bodyweight, Bar+DBs, Full Gym) differentiates accessory/
       dryDays.map((d) => d.coachBullets.join(' ')).join(' '),
       /0 Pool Days/i,
     );
+  }
+});
+
+test('Current Weekly Impact Level (Low / Moderate / High) scales running mileage and interval/tempo volume monotonically while respecting safety caps', () => {
+  const baseInputs: CandidateInputs = {
+    track: 'enlisted_operator',
+    mode: 'IFT',
+    pullups: 10,
+    situps: 62,
+    pushups: 56,
+    runTime: '10:05',
+    swimTime: '11:40',
+    uwStatus: 'Pass',
+    age: 23,
+    sex: 'M',
+    heightFt: 5,
+    heightIn: 10,
+    weightLbs: 170,
+    waistIn: 31,
+    weeklyDays: 6,
+    equipment: 'Bar+DBs',
+    poolDays: 2,
+    impactLevel: 'Moderate',
+    impactYears: '1-2',
+    priorInjury12m: false,
+    dftTargets: { ...DEFAULT_DFT_TARGETS },
+  };
+
+  const plans = (['Low', 'Moderate', 'High'] as ImpactLevel[]).map((impactLevel) => {
+    const inp = { ...baseInputs, impactLevel };
+    return generateMesocyclePlan(inp, evaluateAssessment(inp));
+  });
+
+  const [lowPlan, modPlan, highPlan] = plans;
+  assert.equal(lowPlan.impactLevel, 'Low');
+  assert.equal(modPlan.impactLevel, 'Moderate');
+  assert.equal(highPlan.impactLevel, 'High');
+
+  // Monotonic weekly running mileage: Low < Moderate < High across W1-W3
+  for (let w = 0; w < 3; w++) {
+    assert.ok(
+      lowPlan.weeks[w].totalRunMiles < modPlan.weeks[w].totalRunMiles,
+      `Expected Low W${w + 1} (${lowPlan.weeks[w].totalRunMiles}) < Moderate (${modPlan.weeks[w].totalRunMiles})`,
+    );
+    assert.ok(
+      modPlan.weeks[w].totalRunMiles < highPlan.weeks[w].totalRunMiles,
+      `Expected Moderate W${w + 1} (${modPlan.weeks[w].totalRunMiles}) < High (${highPlan.weeks[w].totalRunMiles})`,
+    );
+  }
+
+  // Interval repeat counts scale distinctly across Low / Moderate / High
+  assert.match(lowPlan.weeks[0].days[0].coachBullets.join(' '), /2 × 800m/);
+  assert.match(modPlan.weeks[0].days[0].coachBullets.join(' '), /3 × 800m/);
+  assert.match(highPlan.weeks[0].days[0].coachBullets.join(' '), /4 × 800m/);
+
+  // Foundation runner 400m repeats also scale Low (4) < Moderate (6) < High (7)
+  const slowBase = { ...baseInputs, runTime: '11:30' };
+  const slowLow = generateMesocyclePlan({ ...slowBase, impactLevel: 'Low' }, evaluateAssessment({ ...slowBase, impactLevel: 'Low' }));
+  const slowMod = generateMesocyclePlan({ ...slowBase, impactLevel: 'Moderate' }, evaluateAssessment({ ...slowBase, impactLevel: 'Moderate' }));
+  const slowHigh = generateMesocyclePlan({ ...slowBase, impactLevel: 'High' }, evaluateAssessment({ ...slowBase, impactLevel: 'High' }));
+  assert.match(slowLow.weeks[0].days[0].coachBullets.join(' '), /4 × 400m/);
+  assert.match(slowMod.weeks[0].days[0].coachBullets.join(' '), /6 × 400m/);
+  assert.match(slowHigh.weeks[0].days[0].coachBullets.join(' '), /7 × 400m/);
+
+  // All 3 levels obey <= +10% single-run cap and <= +30% 2-week volume cap
+  for (const plan of [lowPlan, modPlan, highPlan, slowLow, slowMod, slowHigh]) {
+    const w1 = plan.weeks[0];
+    const w3 = plan.weeks[2];
+    const singlePct = ((w3.longestSingleRunMi - w1.longestSingleRunMi) / w1.longestSingleRunMi) * 100;
+    const volPct = ((w3.totalRunMiles - w1.totalRunMiles) / w1.totalRunMiles) * 100;
+    assert.ok(singlePct <= 10.5, `Single-run cap exceeded for ${plan.impactLevel}: ${singlePct}%`);
+    assert.ok(volPct <= 30.5, `2-week volume cap exceeded for ${plan.impactLevel}: ${volPct}%`);
+  }
+});
+
+test('Running / Impact History (<0.5 to 3+ yrs) adjusts ramp conservatism, run-walk adaptation, and progression safely', () => {
+  const baseInputs: CandidateInputs = {
+    track: 'enlisted_operator',
+    mode: 'IFT',
+    pullups: 12,
+    situps: 68,
+    pushups: 62,
+    runTime: '9:55',
+    swimTime: '10:40',
+    uwStatus: 'Pass',
+    age: 23,
+    sex: 'M',
+    heightFt: 5,
+    heightIn: 10,
+    weightLbs: 170,
+    waistIn: 31,
+    weeklyDays: 5,
+    equipment: 'Full Gym',
+    poolDays: 2,
+    impactLevel: 'Moderate',
+    impactYears: '1-2',
+    priorInjury12m: false,
+    dftTargets: { ...DEFAULT_DFT_TARGETS },
+  };
+
+  const histories: ImpactYears[] = ['<0.5', '0.5-1', '1-2', '2-3', '3+'];
+  const plansByHistory = histories.map((impactYears) => {
+    const inp = { ...baseInputs, impactYears };
+    return generateMesocyclePlan(inp, evaluateAssessment(inp));
+  });
+
+  const novicePlan = plansByHistory[0]; // <0.5
+  const expPlan = plansByHistory[4]; // 3+
+
+  // Distinct ramp summary labels across all 5 history tiers
+  const summarySet = new Set(plansByHistory.map((p) => p.impactRampSummary));
+  assert.equal(summarySet.size, 5);
+
+  // <0.5 yr enforces Bone-Adaptation run-walk & flatter W1->W3 ramp than 3+ yr
+  assert.match(novicePlan.impactRampSummary, /Bone-Adaptation/i);
+  assert.match(novicePlan.weeks[0].days[3].coachBullets.join(' '), /Tempo Run-Walk/i);
+  assert.match(novicePlan.weeks[0].days[5].coachBullets.join(' '), /Easy Run-Walk/i);
+  assert.ok(novicePlan.weeks[0].totalRunMiles < expPlan.weeks[0].totalRunMiles);
+
+  const noviceVolJump =
+    ((novicePlan.weeks[2].totalRunMiles - novicePlan.weeks[0].totalRunMiles) /
+      novicePlan.weeks[0].totalRunMiles) *
+    100;
+  const expVolJump =
+    ((expPlan.weeks[2].totalRunMiles - expPlan.weeks[0].totalRunMiles) /
+      expPlan.weeks[0].totalRunMiles) *
+    100;
+  assert.ok(noviceVolJump < expVolJump, `Expected novice ramp (${noviceVolJump}%) < experienced (${expVolJump}%)`);
+  assert.ok(noviceVolJump <= 6.5, `Expected novice 3-week volume ramp <= 6.5%, got ${noviceVolJump}%`);
+
+  // Every history tier respects <= +10% single-run cap and <= +30% 2-week volume cap
+  for (const p of plansByHistory) {
+    const w1 = p.weeks[0];
+    const w3 = p.weeks[2];
+    const singlePct = ((w3.longestSingleRunMi - w1.longestSingleRunMi) / w1.longestSingleRunMi) * 100;
+    const volPct = ((w3.totalRunMiles - w1.totalRunMiles) / w1.totalRunMiles) * 100;
+    assert.ok(singlePct <= 10.5, `${p.impactYears} single-run cap exceeded: ${singlePct}%`);
+    assert.ok(volPct <= 30.5, `${p.impactYears} volume cap exceeded: ${volPct}%`);
+  }
+});
+
+test('Prior injury checkbox displays 16-week protective ramp notice, swaps bilateral leg blocks/finishers for unilateral symmetry work, and adds Stop-on-Pain cue to every run/leg day', () => {
+  const healthyBase: CandidateInputs = {
+    track: 'enlisted_sere',
+    mode: 'IFT',
+    pullups: 6, // triggers Thu leg/core finisher
+    situps: 56,
+    pushups: 48,
+    runTime: '10:20',
+    swimTime: null,
+    uwStatus: 'Not Tested',
+    age: 24,
+    sex: 'M',
+    heightFt: 5,
+    heightIn: 10,
+    weightLbs: 170,
+    waistIn: 31,
+    weeklyDays: 5,
+    equipment: 'Bar+DBs',
+    poolDays: 0,
+    impactLevel: 'Moderate',
+    impactYears: '1-2',
+    priorInjury12m: false,
+    dftTargets: { ...DEFAULT_DFT_TARGETS },
+  };
+
+  const healthyPlan = generateMesocyclePlan(healthyBase, evaluateAssessment(healthyBase));
+  assert.equal(healthyPlan.injuryProtectiveRampNotice, null);
+  assert.equal(
+    healthyPlan.weeks[0].days.some((d) => d.safetyReminders.includes(STOP_ON_PAIN_CUE)),
+    false,
+  );
+
+  for (const equipment of ['Bodyweight', 'Bar+DBs', 'Full Gym'] as const) {
+    const injuredInputs: CandidateInputs = {
+      ...healthyBase,
+      equipment,
+      priorInjury12m: true,
+    };
+    const injuredAssessment = evaluateAssessment(injuredInputs);
+    const injuredPlan = generateMesocyclePlan(injuredInputs, injuredAssessment);
+
+    // 1. 16-week protective ramp notice populated
+    assert.equal(injuredPlan.injuryProtectiveRampNotice, INJURY_PROTECTIVE_RAMP_NOTICE);
+    assert.match(injuredPlan.injuryProtectiveRampNotice ?? '', /16-Week Protective Ramp/i);
+
+    const w1 = injuredPlan.weeks[0];
+    const w1AllText = w1.days.map((d) => d.coachBullets.join(' ')).join('\n');
+
+    // 2. Bilateral leg finishers swapped for unilateral symmetry work (split squats + single-leg RDLs)
+    assert.match(w1AllText, /split squats/i, `Missing split squats for ${equipment}`);
+    assert.match(w1AllText, /single-leg.*RDLs/i, `Missing single-leg RDLs for ${equipment}`);
+    assert.doesNotMatch(w1AllText, /20 air squats|12 goblet squats|15 lunges per leg/i);
+
+    // 3. Stop-on-Pain screening cue present on EVERY run/leg day in W1 (Mon, Tue legs, Thu run+legs, Fri legs, Sat run) and NOT on Rest days
+    for (const day of w1.days) {
+      if (day.category === 'REST') {
+        assert.equal(day.safetyReminders.includes(STOP_ON_PAIN_CUE), false);
+      } else {
+        assert.equal(
+          day.safetyReminders.includes(STOP_ON_PAIN_CUE),
+          true,
+          `Expected Stop-on-Pain cue on ${day.dayLabel} (${day.title}) for ${equipment}`,
+        );
+      }
+    }
+
+    // Also present on Week 4 Monday shakeout & Friday Mock IFT
+    assert.equal(injuredPlan.weeks[3].days[0].safetyReminders.includes(STOP_ON_PAIN_CUE), true);
+    assert.equal(injuredPlan.weeks[3].days[4].safetyReminders.includes(STOP_ON_PAIN_CUE), true);
+
+    // Clipboard contains protective ramp notice and Stop-on-Pain cue
+    const clip = formatPlanForClipboard(injuredInputs, injuredAssessment, injuredPlan, 1);
+    assert.match(clip, /16-Week Protective Ramp/i);
+    assert.match(clip, /Stop-on-Pain Screen/i);
   }
 });

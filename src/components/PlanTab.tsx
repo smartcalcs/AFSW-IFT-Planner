@@ -357,7 +357,7 @@ export function PlanTab({
     });
   };
 
-  const planRenderKey = `${plan.generatedForTrack}-${plan.equipment}-${plan.effectiveTrainingDays}-${inputs.poolDays}`;
+  const planRenderKey = `${plan.generatedForTrack}-${plan.equipment}-${plan.effectiveTrainingDays}-${inputs.poolDays}-${plan.impactLevel}-${plan.impactYears}-${plan.priorInjury12m ? 'inj' : 'noinj'}`;
   const isBodyweightPlan = plan.equipment === 'Bodyweight';
 
   return (
@@ -423,7 +423,8 @@ export function PlanTab({
               </div>
               <p className="text-xs sm:text-sm text-slate-400">
                 {tierShort} · {assessment.track.shortLabel} ({inputs.mode} Mode) ·{' '}
-                {plan.effectiveTrainingDays} days/wk · {completedThisWeek}/7 days done in Week {week.weekNumber}
+                {plan.effectiveTrainingDays} days/wk · Impact: {plan.impactLevel} ({plan.impactYears} yr) ·{' '}
+                {completedThisWeek}/7 days done in Week {week.weekNumber}
               </p>
             </div>
 
@@ -529,6 +530,17 @@ export function PlanTab({
             ))}
           </div>
 
+          {plan.injuryProtectiveRampNotice && (
+            <div
+              role="alert"
+              data-testid="injury-protective-ramp-notice"
+              className="flex items-start gap-2.5 rounded-lg border border-red-500/45 bg-red-950/35 px-3.5 py-2.5 text-xs text-red-100 leading-relaxed"
+            >
+              <ShieldAlert className="h-4 w-4 shrink-0 text-red-400 mt-0.5" aria-hidden="true" />
+              <span>{plan.injuryProtectiveRampNotice}</span>
+            </div>
+          )}
+
           {plan.scheduleCapNote && (
             <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/35 bg-amber-950/35 px-3.5 py-2.5 text-xs text-amber-200">
               <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" aria-hidden="true" />
@@ -545,10 +557,17 @@ export function PlanTab({
               {week.focusSummary}
             </div>
           ) : (
-            <div className="border-t border-slate-800/80 pt-3 text-xs text-slate-300">
+            <div className="border-t border-slate-800/80 pt-3 text-xs text-slate-300 space-y-1">
               <p>
                 <span className="font-semibold text-white">Week {week.weekNumber}:</span>{' '}
                 {week.theme}
+              </p>
+              <p
+                data-testid="plan-impact-ramp-summary"
+                className="text-slate-400"
+              >
+                Running Progression: {plan.impactRampSummary} · Week {week.weekNumber} Run Volume:{' '}
+                <span className="font-mono text-slate-200">{week.totalRunMiles} mi</span>
               </p>
             </div>
           )}
@@ -592,11 +611,29 @@ export function PlanTab({
         >
           <span>
             Equipment Access: {plan.equipment} · {plan.effectiveTrainingDays} training days/wk
+            {assessment.track.hasWaterEvents ? ` · Pool: ${inputs.poolDays}/wk` : ''}
           </span>
           <span>
-            {tierShort} · {assessment.track.shortLabel} ({inputs.mode} Mode)
+            Impact: {plan.impactLevel} ({plan.impactYears} yr) · {tierShort} ·{' '}
+            {assessment.track.shortLabel} ({inputs.mode} Mode)
           </span>
         </div>
+        <p data-testid="print-impact-ramp-line" className="text-[11px]">
+          <strong>Running Progression:</strong> {plan.impactRampSummary}
+        </p>
+        {plan.injuryProtectiveRampNotice && (
+          <div
+            data-testid="print-injury-protective-ramp-notice"
+            className="rounded border-2 border-red-700 p-2.5 text-xs font-semibold"
+          >
+            {plan.injuryProtectiveRampNotice}
+          </div>
+        )}
+        {plan.scheduleCapNote && (
+          <div className="rounded border border-amber-700 p-2 text-[11px] font-medium">
+            {plan.scheduleCapNote}
+          </div>
+        )}
         {taper.iftTaperActive && (
           <div className="rounded border-2 border-amber-700 p-2.5 text-xs font-bold">
             {IFT_TAPER_BANNER_TEXT}
@@ -621,9 +658,16 @@ export function PlanTab({
             className={`space-y-3 ${wkIdx > 0 ? 'print-week-break' : ''}`}
           >
             <div className="border-b-2 border-slate-900 pb-2 space-y-1">
-              <h2 className="text-base font-bold">
-                Week {wk.weekNumber}: {wk.theme}
-              </h2>
+              <div className="flex items-baseline justify-between gap-2">
+                <h2 className="text-base font-bold">
+                  Week {wk.weekNumber}: {wk.theme}
+                </h2>
+                {!wk.isDeload && (
+                  <span className="text-[11px] font-mono">
+                    Run Volume: {wk.totalRunMiles} mi
+                  </span>
+                )}
+              </div>
               <p className="text-xs">{wk.focusSummary}</p>
             </div>
 
@@ -660,6 +704,19 @@ export function PlanTab({
                         <li key={idx}>• {b}</li>
                       ))}
                     </ul>
+
+                    {day.safetyReminders.length > 0 && (
+                      <div
+                        data-testid={`print-reminders-${day.id}`}
+                        className="rounded border border-amber-700/80 px-2 py-1 text-[10px] leading-snug space-y-0.5"
+                      >
+                        {day.safetyReminders.map((rem, idx) => (
+                          <p key={idx}>
+                            <strong>Safety:</strong> {rem}
+                          </p>
+                        ))}
+                      </div>
+                    )}
                   </article>
                 );
               })}
